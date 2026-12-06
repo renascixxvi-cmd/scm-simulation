@@ -26,7 +26,8 @@ python -m http.server 8000
 | 바꾸려는 것 | 파일 |
 | --- | --- |
 | 기본 숫자 (리드타임, 안전재고, 비용, 시나리오 진폭) | `js/config.js` |
-| 소비자 수요 시나리오 | `js/engine/demand.js` |
+| 소비자 수요 시나리오와 확률 수요 | `js/engine/demand.js` |
+| 시드 난수 (수요 전용) | `js/engine/rng.js` |
 | 발주 정책 (order-up-to, MOQ, 이탈/이월) | `js/engine/policies.js` |
 | 총비용, 충족률, 채찍효과, OEE | `js/engine/kpi.js` |
 | 한 턴의 입고·생산·출고 순서 | `js/engine/simulation.js` |
@@ -40,4 +41,4 @@ python -m http.server 8000
 
 `js/engine`은 화면을 직접 고치지 않습니다. `advanceTurn()`이 상태만 바꾸고, `js/main.js`가 그 다음 3D 장면과 대시보드를 갱신합니다. 새 지표를 넣을 때는 엔진에서 숫자를 만들고, 그 숫자를 읽는 쪽만 `js/ui`에 추가하면 됩니다.
 
-수요 시나리오를 추가할 때는 `js/engine/demand.js`의 분기와 `index.html`의 시나리오 선택지를 같이 맞춥니다.
+수요 시나리오를 추가할 때는 `js/engine/demand.js`의 분기와 `index.html`의 시나리오 선택지를 같이 맞춥니다. 시드·변동계수·분포의 기본값은 `js/config.js`에 있고, CV 0인 정규분포는 기존 결정론 수요와 같습니다.

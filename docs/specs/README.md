@@ -1,6 +1,10 @@
 # 기능 스펙
 
-이 폴더는 앞으로 넣을 기능의 스펙을 적는 곳입니다. 아직 확정된 스펙 문서는 없습니다.
+확정된 스펙:
+
+- [01 — 확률적 수요 + 시드 고정](01-확률적수요.md)
+
+이 폴더는 앞으로 넣을 기능의 스펙을 적는 곳입니다.
 
 계산을 바꾸기 전에 여기에 짧은 스펙을 두고, 그에 맞춰 `js/engine`만 고치면 화면과 규칙이 섞이지 않습니다.
 
@@ -11,4 +15,4 @@
 - 한 턴 안에서 계산이 일어나는 순서
 - 화면에 새로 보여 줄 값
 
-수요 곡선은 `js/engine/demand.js`, 발주식은 `js/engine/policies.js`, 비용·충족률·채찍효과·OEE는 `js/engine/kpi.js`, 입고와 출고의 순서는 `js/engine/simulation.js`입니다. 엔진 파일은 DOM과 Three.js를 부르지 않습니다.
+수요 곡선은 `js/engine/demand.js`, 시드 난수는 `js/engine/rng.js`, 발주식은 `js/engine/policies.js`, 비용·충족률·채찍효과·OEE는 `js/engine/kpi.js`, 입고와 출고의 순서는 `js/engine/simulation.js`입니다. 엔진 파일은 DOM과 Three.js를 부르지 않습니다.

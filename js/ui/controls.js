@@ -1,8 +1,9 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
 import { simState, initSim, recalcFactoryOEE } from '../engine/simulation.js';
+import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
-import { uiCache, getEl, showToast } from './dom.js';
+import { uiCache, getEl, setText, showToast } from './dom.js';
 import {
   syncAllUI,
   selectNode,
@@ -12,6 +13,26 @@ import {
   setCtSubTab
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
+
+const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
+
+function applyDemandDraft(seedOverride) {
+  const seedRaw = seedOverride !== undefined ? seedOverride : getEl('inp-seed').value.trim();
+  if (seedRaw !== '' && Number.isFinite(Number(seedRaw))) {
+    simState.seed = normalizeSeed(seedRaw);
+  }
+  simState.demandCV = normalizeDemandCv(getEl('sld-demand-cv').value);
+  simState.demandDist = getEl('sel-demand-dist').value === 'poisson' ? 'poisson' : 'normal';
+}
+
+function syncDemandInputsFromState() {
+  const seedEl = getEl('inp-seed');
+  const cvEl = getEl('sld-demand-cv');
+  const distEl = getEl('sel-demand-dist');
+  if (seedEl) seedEl.value = String(simState.seed);
+  if (cvEl) cvEl.value = String(simState.demandCV);
+  if (distEl) distEl.value = simState.demandDist === 'poisson' ? 'poisson' : 'normal';
+}
 
 export function bindEvents(commitTurn) {
   uiCache.inspTabEls = Array.from(document.querySelectorAll('.insp-tab'));
@@ -41,7 +62,9 @@ export function bindEvents(commitTurn) {
   });
   getEl('btn-step').addEventListener('click', () => commitTurn());
   getEl('btn-reset').addEventListener('click', () => {
+    applyDemandDraft();
     initSim(true);
+    syncDemandInputsFromState();
     if (sceneRef.current) sceneRef.current.syncTurnState(simState);
     syncAllUI();
     showToast('시뮬레이션을 초기화했습니다 (사용자 변수 설정 유지)');
@@ -52,6 +75,28 @@ export function bindEvents(commitTurn) {
   getEl('sel-scenario').addEventListener('change', (e) => {
     simState.scenario = e.target.value;
     showToast(`수요 시나리오 변경: ${e.target.options[e.target.selectedIndex].text}`);
+  });
+  getEl('inp-seed').addEventListener('change', () => {
+    showToast(DEMAND_DEFER_TOAST);
+  });
+  getEl('btn-new-seed').addEventListener('click', () => {
+    applyDemandDraft(Date.now() >>> 0);
+    initSim(true);
+    syncDemandInputsFromState();
+    if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+    syncAllUI();
+    showToast(`새 시드 ${simState.seed}로 초기화했습니다`);
+  });
+  getEl('sel-demand-dist').addEventListener('change', () => {
+    syncAllUI();
+    showToast(DEMAND_DEFER_TOAST);
+  });
+  getEl('sld-demand-cv').addEventListener('input', () => {
+    if (getEl('sel-demand-dist').value === 'poisson') return;
+    setText('val-demand-cv', Number(getEl('sld-demand-cv').value).toFixed(2));
+  });
+  getEl('sld-demand-cv').addEventListener('change', () => {
+    showToast(DEMAND_DEFER_TOAST);
   });
 
   getEl('chk-pos').addEventListener('change', (e) => {

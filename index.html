@@ -38,6 +38,22 @@
         <option value="seasonal">계절 파동</option>
         <option value="spike">돌발 피크</option>
       </select>
+      <span class="demand-tools">
+        <label class="cv-ctrl" title="수요 난수 시드. 같은 시드면 같은 수요가 다시 나옵니다.">
+          <span>시드</span>
+          <input id="inp-seed" class="seed-ctrl" type="number" min="0" max="4294967295" step="1" value="20261206" inputmode="numeric" autocomplete="off" aria-label="수요 난수 시드" />
+        </label>
+        <button id="btn-new-seed" class="btn" type="button" title="새 시드로 바로 초기화">새 시드</button>
+        <select id="sel-demand-dist" class="select-ctrl" title="수요 분포" aria-label="수요 분포">
+          <option value="normal">정규</option>
+          <option value="poisson">포아송</option>
+        </select>
+        <label id="cv-demand-wrap" class="cv-ctrl" title="정규분포 변동계수. 0이면 기존 수요와 같습니다.">
+          <span>CV</span>
+          <input id="sld-demand-cv" type="range" min="0" max="0.5" step="0.05" value="0" aria-label="수요 변동계수" />
+          <strong id="val-demand-cv" class="tabular">0.00</strong>
+        </label>
+      </span>
     </div>
 
     <div class="header-right">
@@ -240,6 +256,11 @@
             <div class="ct-card"><div class="ct-card-sub">최상류 채찍효과 (BWE)</div><div id="ct-ov-bwe" class="ct-kpi-val">1.0x</div></div>
             <div class="ct-card"><div class="ct-card-sub">공장 유효 OEE</div><div id="ct-ov-oee" class="ct-kpi-val">76.5%</div></div>
             <div class="ct-card"><div class="ct-card-sub">소매 이탈 기회손실</div><div id="ct-ov-lost" class="ct-kpi-val">$0</div></div>
+            <div class="ct-card">
+              <div class="ct-card-sub">수요 변동 (설정 / 실측)</div>
+              <div id="ct-ov-demand-set" class="ct-kpi-val ct-kpi-val-sm">정규 · CV 0.00</div>
+              <div id="ct-ov-demand-real" class="ct-demand-real">실측 대기 · n=0</div>
+            </div>
           </div>
 
           <div class="ct-card" style="margin-bottom:14px;">

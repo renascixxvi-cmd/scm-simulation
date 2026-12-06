@@ -22,12 +22,25 @@ export const INBOUND_PIPE = {
 
 export const PIPE_KEYS = ['RAW_IN', 'SUP_TO_FAC', 'FAC_TO_DC', 'DC_TO_WH', 'WH_TO_RET'];
 
+// 수요 난수 기본값. initSim은 seed·demandCV·demandDist를 되돌리지 않습니다.
+// demandCV 0 + 정규이면 기존 결정론 수요와 같습니다.
+export const DEMAND_RANDOM = {
+  seed: 20261206,
+  cv: 0,
+  dist: 'normal',
+  cvMax: 0.5,
+  cvStep: 0.05
+};
+
 export const DEFAULT_RUN = {
   turn: 0,
   running: false,
   speed: 1,
   mode: 'OBSERVE',
   scenario: 'stable',
+  seed: DEMAND_RANDOM.seed,
+  demandCV: DEMAND_RANDOM.cv,
+  demandDist: DEMAND_RANDOM.dist,
   posSharing: false,
   disruption: false,
   nightMode: false,
