@@ -1,0 +1,58 @@
+// 화면, 3D, 엔진을 연결합니다. 계산 순서는 engine, 턴이 끝난 뒤 장면과 대시보드를 갱신합니다.
+
+import { UI } from './config.js';
+import { simState, initSim, advanceTurn } from './engine/simulation.js';
+import { SupplyChain3D } from './scene3d/scene.js';
+import { sceneRef } from './ui/sceneRef.js';
+import { getEl, showToast } from './ui/dom.js';
+import {
+  initOverviewMatrixRows,
+  syncAllUI,
+  selectNode,
+  focusInterior
+} from './ui/dashboard.js';
+import { bindEvents } from './ui/controls.js';
+
+function commitTurn() {
+  advanceTurn();
+  if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+  syncAllUI();
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  initSim(false);
+  initOverviewMatrixRows();
+  bindEvents(commitTurn);
+  try {
+    sceneRef.current = new SupplyChain3D(getEl('canvas-3d'), {
+      selectNode,
+      focusInterior
+    });
+    sceneRef.current.syncTurnState(simState);
+  } catch (err) {
+    console.error('3D Init Error:', err);
+    showToast('3D 초기화 중 오류가 발생했습니다.');
+  }
+  syncAllUI();
+
+  let lastTime = performance.now();
+  let turnAcc = 0;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(UI.maxFrameDt, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (simState.running) {
+      const turnInterval = UI.turnIntervalSec / simState.speed;
+      turnAcc += dt;
+      if (turnAcc >= turnInterval) {
+        turnAcc = 0;
+        commitTurn();
+      }
+    }
+    if (sceneRef.current && simState.mainTab === '3D') {
+      sceneRef.current.render(now / 1000, dt);
+    }
+  }
+  requestAnimationFrame(animate);
+});
