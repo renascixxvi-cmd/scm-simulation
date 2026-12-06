@@ -1,0 +1,595 @@
+// 상단 바, 우측 인스펙터, 전체 요약(CT), 컷어웨이 카드.
+// 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
+
+import { NODE_IDS, NODE_META } from '../config.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, recalcFactoryOEE } from '../engine/simulation.js';
+import { formatFillRate, formatSupplierOtif, formatDcOccupancy } from '../engine/kpi.js';
+import { sceneRef } from './sceneRef.js';
+import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
+import { redrawVisibleCharts } from './charts.js';
+
+function formatPipelineSummary(pipeKey) {
+  const arr = simState.pipelines[pipeKey];
+  if (!arr || arr.length === 0) return '현재 운송 중인 물량이 없습니다.';
+  return arr.map((p) => `[${p.qty} EA · T+${Math.max(0, p.arrivalTurn - simState.turn)} 도착 (Turn ${p.arrivalTurn})]`).join('  |  ');
+}
+
+function getNodeStatusBadge(n) {
+  if (n.backlog > 0) return { cls: 'badge-danger', txt: '품절/위험' };
+  if (n.oh < n.safetyStock * 0.6) return { cls: 'badge-warn', txt: '재고주의' };
+  return { cls: 'badge-ok', txt: '정상' };
+}
+
+export function selectNode(id) {
+  simState.selectedNodeId = id === 'RAW_TERMINAL' ? 'SUPPLIER' : id;
+  syncAllUI();
+}
+
+export function focusInterior(id) {
+  simState.selectedNodeId = id === 'RAW_TERMINAL' ? 'SUPPLIER' : id;
+  simState.focusedInteriorId = id;
+  setMainTab('3D');
+  getEl('btn-exit-interior').classList.remove('hidden');
+  getEl('interior-card').classList.remove('hidden');
+  if (sceneRef.current) {
+    sceneRef.current.focusNode(id);
+    sceneRef.current.applyCutawayVisibility();
+  }
+  syncAllUI();
+}
+
+export function exitInterior() {
+  simState.focusedInteriorId = null;
+  getEl('btn-exit-interior').classList.add('hidden');
+  getEl('interior-card').classList.add('hidden');
+  if (sceneRef.current) {
+    sceneRef.current.resetCamera();
+    sceneRef.current.applyCutawayVisibility();
+  }
+  syncAllUI();
+}
+
+export function setMainTab(tab) {
+  simState.mainTab = tab;
+  getEl('tab-3d').classList.toggle('active', tab === '3D');
+  getEl('tab-ct').classList.toggle('active', tab === 'CT');
+  getEl('view-3d').classList.toggle('hidden', tab !== '3D');
+  getEl('view-ct').classList.toggle('hidden', tab !== 'CT');
+  syncAllUI();
+  if (tab === '3D' && sceneRef.current) sceneRef.current.handleResize();
+  if (tab === 'CT') requestAnimationFrame(redrawVisibleCharts);
+}
+
+export function setCtSubTab(sub) {
+  simState.ctSubTab = sub;
+  if (uiCache.ctTabEls) uiCache.ctTabEls.forEach((b) => b.classList.toggle('active', b.dataset.ct === sub));
+  if (uiCache.ctPaneEls) uiCache.ctPaneEls.forEach((p) => p.classList.toggle('hidden', p.id !== `ct-pane-${sub}`));
+  syncAllUI();
+  requestAnimationFrame(redrawVisibleCharts);
+}
+
+// Build interior KPI card once per facility, then update only .mk-val text nodes
+function renderFocusedInteriorCard() {
+  const id = simState.focusedInteriorId;
+  if (!id) return;
+  const n = simState.nodes[id];
+  const kpiEl = getEl('int-card-kpis');
+  const ctrlEl = getEl('int-card-ctrls');
+  const cardTitle = id === 'RAW_TERMINAL'
+    ? '00. 원자재 조달 터미널 LIVE METRICS'
+    : `${NODE_META[id].name} LIVE METRICS`;
+  setText('int-card-title', cardTitle);
+  const needRebuild = ctrlEl.dataset.builtFor !== id;
+
+  const updateKpiSlots = (items) => {
+    if (needRebuild || !uiCache.intKpiValEls || kpiEl.dataset.builtFor !== id) {
+      kpiEl.dataset.builtFor = id;
+      kpiEl.innerHTML = items.map((it) =>
+        `<div class="mini-kpi"><div class="mk-lbl">${it.lbl}</div><div class="mk-val"${it.style ? ` style="${it.style}"` : ''}>${it.val}</div></div>`
+      ).join('');
+      uiCache.intKpiValEls = kpiEl.querySelectorAll('.mk-val');
+    } else {
+      for (let i = 0; i < items.length; i++) {
+        const vStr = String(items[i].val);
+        if (uiCache.intKpiValEls[i] && uiCache.intKpiValEls[i].textContent !== vStr) {
+          uiCache.intKpiValEls[i].textContent = vStr;
+        }
+      }
+    }
+  };
+
+  if (id === 'RAW_TERMINAL') {
+    const sup = simState.nodes.SUPPLIER;
+    const rtm = simState.rawMetrics;
+    const rawPipeQty = getPipeSum('RAW_IN');
+    const effLT = rtm.expedite ? 1 : (sup.plannedLT + rtm.customsLT + (simState.disruption ? 1 : 0));
+    updateKpiSlots([
+      { lbl: '운송중 조달 (RAW_IN)', val: `${rawPipeQty} EA` },
+      { lbl: '대기 적체 (Queue)', val: `${rtm.pendingQueue} EA`, style: rtm.pendingQueue > 0 ? 'color:#ef4444;' : '' },
+      { lbl: '터미널 가동률', val: `${rtm.utilPct}%` },
+      { lbl: '조달 적용 LT', val: rtm.expedite ? '1 턴 (특송)' : `${effLT} 턴`, style: rtm.expedite ? 'color:#2563eb;' : '' }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>통관 · 검수 리드타임</span><strong id="int-val-raw-clt">${rtm.customsLT} 턴</strong></div>
+                <input id="int-sld-raw-clt" type="range" min="0" max="3" step="1" value="${rtm.customsLT}" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-head"><span>일일 처리 한도 (Capa)</span><strong id="int-val-raw-capa">${rtm.dailyCapa} EA</strong></div>
+                <input id="int-sld-raw-capa" type="range" min="40" max="200" step="20" value="${rtm.dailyCapa}" />
+              </div>
+              <label class="toggle-wrap toggle-row">
+                <span>긴급 특송 조달 (LT 1턴 단축)</span>
+                <input id="int-chk-raw-exp" type="checkbox" ${rtm.expedite ? 'checked' : ''} />
+                <span class="switch"></span>
+              </label>
+              <label class="toggle-wrap toggle-row danger">
+                <span>원자재 공급 교란 (Capa 50% · LT 지연)</span>
+                <input id="int-chk-raw-disrupt" type="checkbox" ${simState.disruption ? 'checked' : ''} />
+                <span class="switch"></span>
+              </label>
+              <button id="int-btn-raw-ct" class="btn btn-sm" style="width:100%;">00. 조달 터미널 세부 대시보드 열기</button>
+            `;
+      ['int-sld-raw-clt', 'int-val-raw-clt', 'int-sld-raw-capa', 'int-val-raw-capa', 'int-chk-raw-exp', 'int-chk-raw-disrupt', 'int-btn-raw-ct'].forEach((k) => {
+        delete uiCache.el[k]; delete uiCache.text[k];
+      });
+      getEl('int-sld-raw-clt').addEventListener('input', (e) => {
+        simState.rawMetrics.customsLT = Number(e.target.value);
+        syncAllUI();
+      });
+      getEl('int-sld-raw-capa').addEventListener('input', (e) => {
+        simState.rawMetrics.dailyCapa = Number(e.target.value);
+        syncAllUI();
+      });
+      getEl('int-chk-raw-exp').addEventListener('change', (e) => {
+        simState.rawMetrics.expedite = e.target.checked;
+        syncAllUI();
+        showToast(e.target.checked ? '긴급 특송 조달 활성화 (RAW_IN 1턴 배송)' : '긴급 특송 조달 해제');
+      });
+      getEl('int-chk-raw-disrupt').addEventListener('change', (e) => {
+        simState.disruption = e.target.checked;
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+        showToast(e.target.checked ? '원자재 공급 교란 발생 (게이트 통제 · LT 지연)' : '원자재 공급 교란 해제');
+      });
+      getEl('int-btn-raw-ct').addEventListener('click', () => {
+        window.__openCtDetail('RAW_TERMINAL');
+      });
+    } else {
+      syncSlider('int-sld-raw-clt', 'int-val-raw-clt', `${rtm.customsLT} 턴`);
+      syncSlider('int-sld-raw-capa', 'int-val-raw-capa', `${rtm.dailyCapa} EA`);
+      setChecked('int-chk-raw-exp', rtm.expedite);
+      setChecked('int-chk-raw-disrupt', simState.disruption);
+    }
+  } else if (id === 'SUPPLIER') {
+    const sm = simState.supMetrics;
+    updateKpiSlots([
+      { lbl: '원자재 재고 (OH)', val: `${n.oh} EA` },
+      { lbl: '미납 (BO)', val: `${n.backlog} EA` },
+      { lbl: '직전 묶음 출고', val: `${n.lastShipped} EA` },
+      { lbl: '공장 자재결품', val: `${simState.facMetrics.starvationLast} EA` }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>최소주문수량 (MOQ)</span><strong id="int-val-moq">${sm.moq} EA</strong></div>
+                <input id="int-sld-moq" type="range" min="0" max="100" step="10" value="${sm.moq}" />
+              </div>
+            `;
+      delete uiCache.el['int-sld-moq']; delete uiCache.el['int-val-moq']; delete uiCache.text['int-val-moq'];
+      getEl('int-sld-moq').addEventListener('input', (e) => {
+        simState.supMetrics.moq = Number(e.target.value);
+        if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+        syncAllUI();
+      });
+    } else {
+      syncSlider('int-sld-moq', 'int-val-moq', `${sm.moq} EA`);
+    }
+  } else if (id === 'FACTORY') {
+    const fm = simState.facMetrics;
+    updateKpiSlots([
+      { lbl: '유효 OEE', val: `${fm.oee}%` },
+      { lbl: '유효 Capa', val: `${fm.effCapa} EA` },
+      { lbl: '셋업 손실 (B)', val: `-${fm.setupLossPct}%p` },
+      { lbl: '공정 WIP', val: `${fm.wip} EA` }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>목표 생산 로트 크기</span><strong id="int-val-lot">${fm.lotSize} EA</strong></div>
+                <input id="int-sld-lot" type="range" min="10" max="80" step="5" value="${fm.lotSize}" />
+              </div>
+              <label class="toggle-wrap toggle-row">
+                <span>긴급 특근 (Flex Capa +20%)</span>
+                <input id="int-chk-ot" type="checkbox" ${fm.overtime ? 'checked' : ''} />
+                <span class="switch"></span>
+              </label>
+            `;
+      delete uiCache.el['int-sld-lot']; delete uiCache.el['int-val-lot']; delete uiCache.text['int-val-lot']; delete uiCache.el['int-chk-ot'];
+      getEl('int-sld-lot').addEventListener('input', (e) => {
+        simState.facMetrics.lotSize = Number(e.target.value);
+        recalcFactoryOEE(); syncAllUI();
+      });
+      getEl('int-chk-ot').addEventListener('change', (e) => {
+        simState.facMetrics.overtime = e.target.checked;
+        recalcFactoryOEE();
+        if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+        syncAllUI();
+      });
+    } else {
+      syncSlider('int-sld-lot', 'int-val-lot', `${fm.lotSize} EA`);
+      setChecked('int-chk-ot', fm.overtime);
+    }
+  } else if (id === 'DISTRIBUTOR') {
+    const dm = simState.dcMetrics;
+    updateKpiSlots([
+      { lbl: 'AS/RS 보관 OH', val: `${n.oh} EA` },
+      { lbl: '직전 크로스도킹', val: `${dm.lastCrossDocked} EA` },
+      { lbl: '유효 완충 버퍼', val: `${dm.effectiveBuffer} EA` },
+      { lbl: '실측 LT', val: `${n.actualLT} 턴` }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>크로스도킹 비율</span><strong id="int-val-cd">${dm.crossDockRate}%</strong></div>
+                <input id="int-sld-cd" type="range" min="0" max="100" step="10" value="${dm.crossDockRate}" />
+              </div>
+            `;
+      delete uiCache.el['int-sld-cd']; delete uiCache.el['int-val-cd']; delete uiCache.text['int-val-cd'];
+      getEl('int-sld-cd').addEventListener('input', (e) => {
+        simState.dcMetrics.crossDockRate = Number(e.target.value);
+        if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+        syncAllUI();
+      });
+    } else {
+      syncSlider('int-sld-cd', 'int-val-cd', `${dm.crossDockRate}%`);
+    }
+  } else if (id === 'WHOLESALER') {
+    const wm = simState.whMetrics;
+    updateKpiSlots([
+      { lbl: '팔레트 재고 OH', val: `${n.oh} EA` },
+      { lbl: '발주 주기 (R)', val: `${wm.reviewPeriod} 턴` },
+      { lbl: '직전 입고량', val: `${wm.lastArrivalQty} EA` },
+      { lbl: '지게차 가동배율', val: `${wm.activityMult.toFixed(1)}x` }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>발주 주기 (Review Period R)</span><strong id="int-val-r">${wm.reviewPeriod} 턴</strong></div>
+                <input id="int-sld-r" type="range" min="1" max="4" step="1" value="${wm.reviewPeriod}" />
+              </div>
+            `;
+      delete uiCache.el['int-sld-r']; delete uiCache.el['int-val-r']; delete uiCache.text['int-val-r'];
+      getEl('int-sld-r').addEventListener('input', (e) => {
+        simState.whMetrics.reviewPeriod = Number(e.target.value);
+        if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+        syncAllUI();
+      });
+    } else {
+      syncSlider('int-sld-r', 'int-val-r', `${wm.reviewPeriod} 턴`);
+    }
+  } else if (id === 'RETAILER') {
+    const rm = simState.retMetrics;
+    updateKpiSlots([
+      { lbl: '매장 재고 (OH)', val: `${n.oh} EA` },
+      { lbl: '이월주문 (BO)', val: `${n.backlog} EA` },
+      { lbl: '이탈손실 (Lost)', val: `${rm.lastLostSales} EA`, style: 'color:#ef4444;' },
+      { lbl: '누적 기회손실', val: `$${Math.round(rm.lostSalesCostAcc)}` }
+    ]);
+    if (needRebuild) {
+      ctrlEl.dataset.builtFor = id;
+      ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>품절 고객 이탈률 (Lost Sales)</span><strong id="int-val-ls">${rm.lostSalesRate}%</strong></div>
+                <input id="int-sld-ls" type="range" min="0" max="100" step="10" value="${rm.lostSalesRate}" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-head"><span>온라인 주문 비중 (Online)</span><strong id="int-val-online">${rm.onlineShare}%</strong></div>
+                <input id="int-sld-online" type="range" min="0" max="80" step="10" value="${rm.onlineShare}" />
+              </div>
+            `;
+      delete uiCache.el['int-sld-ls']; delete uiCache.el['int-val-ls']; delete uiCache.text['int-val-ls'];
+      delete uiCache.el['int-sld-online']; delete uiCache.el['int-val-online']; delete uiCache.text['int-val-online'];
+      getEl('int-sld-ls').addEventListener('input', (e) => {
+        simState.retMetrics.lostSalesRate = Number(e.target.value);
+        syncAllUI();
+      });
+      getEl('int-sld-online').addEventListener('input', (e) => {
+        simState.retMetrics.onlineShare = Number(e.target.value);
+        if (sceneRef.current) {
+          sceneRef.current.applyCutawayVisibility();
+          sceneRef.current.syncDynamicInteriorStocks(simState);
+        }
+        syncAllUI();
+      });
+    } else {
+      syncSlider('int-sld-ls', 'int-val-ls', `${rm.lostSalesRate}%`);
+      syncSlider('int-sld-online', 'int-val-online', `${rm.onlineShare}%`);
+    }
+  }
+}
+
+// Build overview matrix table rows once, then update only cells in-place
+export function initOverviewMatrixRows() {
+  const tbody = getEl('ct-ov-matrix');
+  if (!tbody) return;
+  tbody.innerHTML = NODE_IDS.map((id) => `
+          <tr data-row-node="${id}">
+            <td><strong>${NODE_META[id].name}</strong></td>
+            <td><span class="badge badge-ok m-badge">정상</span></td>
+            <td class="num m-oh">0 EA</td>
+            <td class="num m-bo">0 EA</td>
+            <td class="num m-oo">0 EA</td>
+            <td class="num m-ip">0 EA</td>
+            <td class="num m-alt">2턴</td>
+            <td class="num m-bwe">1.0x</td>
+            <td class="num m-cost">$0</td>
+            <td class="num">
+              <div class="action-cell">
+                <button class="btn btn-sm" onclick="window.__openCtDetail('${id}')">세부</button>
+                <button class="btn btn-sm btn-primary" onclick="window.__focus3D('${id}')">3D 내부</button>
+              </div>
+            </td>
+          </tr>
+        `).join('');
+
+  uiCache.matrixRows = {};
+  NODE_IDS.forEach((id) => {
+    const tr = tbody.querySelector(`tr[data-row-node="${id}"]`);
+    if (!tr) return;
+    uiCache.matrixRows[id] = {
+      badge: tr.querySelector('.m-badge'),
+      oh: tr.querySelector('.m-oh'),
+      bo: tr.querySelector('.m-bo'),
+      oo: tr.querySelector('.m-oo'),
+      ip: tr.querySelector('.m-ip'),
+      alt: tr.querySelector('.m-alt'),
+      bwe: tr.querySelector('.m-bwe'),
+      cost: tr.querySelector('.m-cost')
+    };
+  });
+}
+
+export function syncAllUI() {
+  // 1. Always sync Top Header (always visible)
+  setText('hdr-turn', `TURN ${simState.turn}`);
+  setText('btn-play', simState.running ? '일시정지' : '재생');
+  setChecked('chk-pos', simState.posSharing);
+  setChecked('chk-disrupt', simState.disruption);
+  setChecked('chk-night', simState.nightMode);
+
+  const ret = simState.nodes.RETAILER;
+  const fillRate = formatFillRate(ret);
+  const supBwe = getNodeBWE('SUPPLIER');
+
+  // 2. Sync ONLY the currently active main view ('3D' or 'CT')
+  if (simState.mainTab === '3D') {
+    sync3DInspectorUI(fillRate, supBwe);
+  } else {
+    syncControlTowerUI(fillRate, supBwe);
+  }
+}
+
+function sync3DInspectorUI(fillRate, supBwe) {
+  setText('hud-cost', `$${Math.round(simState.totalCost).toLocaleString()}`);
+  setText('hud-fill', `${fillRate}%`);
+  setText('hud-bwe', `${supBwe.toFixed(1)}x`);
+
+  const sel = simState.nodes[simState.selectedNodeId];
+  if (uiCache.inspTabEls) uiCache.inspTabEls.forEach((b) => b.classList.toggle('active', b.dataset.node === sel.id));
+  setText('insp-title', NODE_META[sel.id].name);
+  const st = getNodeStatusBadge(sel);
+  const stEl = getEl('insp-status');
+  const nextCls = `badge ${st.cls}`;
+  if (stEl.className !== nextCls) stEl.className = nextCls;
+  setText('insp-status', st.txt);
+
+  const ooQty = getNodeOO(sel.id);
+  setText('insp-oh', `${sel.oh} EA`);
+  setText('insp-bo', `${sel.backlog} EA`);
+  setText('insp-oo', `${ooQty} EA`);
+  setText('insp-alt', `${sel.actualLT} 턴`);
+  setText('insp-last-order', sel.lastOrder);
+
+  getEl('order-obs-hint').classList.toggle('hidden', simState.mode === 'PLAY');
+  getEl('order-play-wrap').classList.toggle('hidden', simState.mode !== 'PLAY');
+
+  syncSlider('insp-sld-lt', 'insp-val-lt', sel.plannedLT);
+  syncSlider('insp-sld-ss', 'insp-val-ss', sel.safetyStock);
+  syncSlider('insp-sld-batch', 'insp-val-batch', sel.batchSize);
+  setChecked('insp-chk-oo', sel.trackOO);
+  setText('insp-lt-note',
+    `차기 출고 T+${sel.plannedLT} (Turn ${simState.turn + sel.plannedLT}) 도착 예정 · 기존 운송중 ${ooQty} EA 일정 유지`);
+
+  getEl('insp-sup-levers').classList.toggle('hidden', sel.id !== 'SUPPLIER');
+  getEl('insp-fac-levers').classList.toggle('hidden', sel.id !== 'FACTORY');
+  getEl('insp-dc-levers').classList.toggle('hidden', sel.id !== 'DISTRIBUTOR');
+  getEl('insp-wh-levers').classList.toggle('hidden', sel.id !== 'WHOLESALER');
+  getEl('insp-ret-levers').classList.toggle('hidden', sel.id !== 'RETAILER');
+
+  // Sync only the active node's dedicated levers
+  if (sel.id === 'SUPPLIER') {
+    syncSlider('insp-sld-moq', 'insp-val-moq', simState.supMetrics.moq);
+  } else if (sel.id === 'FACTORY') {
+    syncSlider('insp-sld-lot', 'insp-val-lot', simState.facMetrics.lotSize);
+    setChecked('insp-chk-overtime', simState.facMetrics.overtime);
+  } else if (sel.id === 'DISTRIBUTOR') {
+    syncSlider('insp-sld-cd', 'insp-val-cd', simState.dcMetrics.crossDockRate);
+  } else if (sel.id === 'WHOLESALER') {
+    syncSlider('insp-sld-r', 'insp-val-r', simState.whMetrics.reviewPeriod);
+  } else if (sel.id === 'RETAILER') {
+    syncSlider('insp-sld-ls', 'insp-val-ls', simState.retMetrics.lostSalesRate);
+    syncSlider('insp-sld-online', 'insp-val-online', simState.retMetrics.onlineShare);
+  }
+
+  if (simState.focusedInteriorId) {
+    renderFocusedInteriorCard();
+  }
+}
+
+// Sync ONLY the active Control Tower sub-tab (skips 5 hidden tabs every turn)
+function syncControlTowerUI(fillRate, supBwe) {
+  const sub = simState.ctSubTab;
+
+  if (sub === 'OVERVIEW') {
+    setText('ct-ov-cost', `$${Math.round(simState.totalCost).toLocaleString()}`);
+    setText('ct-ov-fill', `${fillRate}%`);
+    setText('ct-ov-bwe', `${supBwe.toFixed(1)}x`);
+    setText('ct-ov-oee', `${simState.facMetrics.oee}%`);
+    setText('ct-ov-lost', `$${Math.round(simState.retMetrics.lostSalesCostAcc).toLocaleString()}`);
+
+    if (!uiCache.matrixRows) initOverviewMatrixRows();
+    NODE_IDS.forEach((id) => {
+      const row = uiCache.matrixRows && uiCache.matrixRows[id];
+      if (!row) return;
+      const n = simState.nodes[id];
+      const oo = getNodeOO(id);
+      const ip = n.oh + oo - n.backlog;
+      const b = getNodeStatusBadge(n);
+
+      const bCls = `badge ${b.cls} m-badge`;
+      if (row.badge.className !== bCls) row.badge.className = bCls;
+      if (row.badge.textContent !== b.txt) row.badge.textContent = b.txt;
+
+      const ohTxt = `${n.oh.toLocaleString()} EA`;
+      if (row.oh.textContent !== ohTxt) row.oh.textContent = ohTxt;
+
+      const boTxt = `${n.backlog.toLocaleString()} EA`;
+      if (row.bo.textContent !== boTxt) row.bo.textContent = boTxt;
+      row.bo.style.color = n.backlog > 0 ? '#ef4444' : '';
+
+      const ooTxt = `${oo.toLocaleString()} EA`;
+      if (row.oo.textContent !== ooTxt) row.oo.textContent = ooTxt;
+
+      const ipTxt = `${ip.toLocaleString()} EA`;
+      if (row.ip.textContent !== ipTxt) row.ip.textContent = ipTxt;
+      row.ip.style.color = ip < 0 ? '#ef4444' : '#2563eb';
+
+      const altTxt = `${n.actualLT}턴`;
+      if (row.alt.textContent !== altTxt) row.alt.textContent = altTxt;
+
+      const bweTxt = `${getNodeBWE(id).toFixed(1)}x`;
+      if (row.bwe.textContent !== bweTxt) row.bwe.textContent = bweTxt;
+
+      const costTxt = `$${Math.round(n.costAcc).toLocaleString()}`;
+      if (row.cost.textContent !== costTxt) row.cost.textContent = costTxt;
+    });
+
+  } else if (sub === 'RAW_TERMINAL') {
+    const sup = simState.nodes.SUPPLIER;
+    const rtm = simState.rawMetrics;
+    const effLT = rtm.expedite ? 1 : (sup.plannedLT + rtm.customsLT + (simState.disruption ? 1 : 0));
+    setText('ct-raw-ship', `${rtm.lastDispatched} EA`);
+    setText('ct-raw-queue', `${rtm.pendingQueue} EA`);
+    setText('ct-raw-util', `${rtm.utilPct}%`);
+    setText('ct-raw-efflt', rtm.expedite ? '1 턴 (특송)' : `${effLT} 턴`);
+    setText('ct-raw-expcost', `$${Math.round(rtm.expediteCostAcc).toLocaleString()}`);
+    syncSlider('ct-raw-sld-clt', 'ct-raw-val-clt', rtm.customsLT);
+    syncSlider('ct-raw-sld-capa', 'ct-raw-val-capa', rtm.dailyCapa);
+    setChecked('ct-raw-chk-exp', rtm.expedite);
+    setChecked('ct-raw-chk-disrupt', simState.disruption);
+    setText('ct-raw-pipe', formatPipelineSummary('RAW_IN'));
+
+  } else if (sub === 'SUPPLIER') {
+    const sup = simState.nodes.SUPPLIER;
+    const sm = simState.supMetrics;
+    const otif = formatSupplierOtif(sm);
+    setText('ct-sup-oh', `${sup.oh} EA`);
+    setText('ct-sup-bo', `${sup.backlog} EA`);
+    setText('ct-sup-otif', `${otif}%`);
+    setText('ct-sup-disc', `$${sm.discountSavedAcc.toLocaleString()}`);
+    setText('ct-sup-starve', `${simState.facMetrics.starvationAcc} EA`);
+    syncSlider('ct-sup-sld-moq', 'ct-sup-val-moq', sm.moq);
+    syncSlider('ct-sup-sld-lt', 'ct-sup-val-lt', sup.plannedLT);
+    syncSlider('ct-sup-sld-ss', 'ct-sup-val-ss', sup.safetyStock);
+    syncSlider('ct-sup-sld-batch', 'ct-sup-val-batch', sup.batchSize);
+    syncSlider('ct-sup-sld-qd', 'ct-sup-val-qd', sm.qtyDiscountThreshold);
+    setChecked('ct-sup-chk-oo', sup.trackOO);
+    setChecked('ct-sup-chk-disrupt', simState.disruption);
+    setText('ct-sup-pipe', formatPipelineSummary('SUP_TO_FAC'));
+
+  } else if (sub === 'FACTORY') {
+    const fac = simState.nodes.FACTORY;
+    const fm = simState.facMetrics;
+    setText('ct-fac-oee', `${fm.oee}%`);
+    setText('ct-fac-capa', `${fm.effCapa} EA`);
+    setText('ct-fac-rmfg', `${fm.rmStock} / ${fac.oh} EA`);
+    setText('ct-fac-wip', `${fm.wip} EA`);
+    setText('ct-fac-otcost', `$${Math.round(fm.overtimeCostAcc).toLocaleString()}`);
+    syncSlider('ct-fac-sld-lot', 'ct-fac-val-lot', fm.lotSize);
+    setChecked('ct-fac-chk-ot', fm.overtime);
+    syncSlider('ct-fac-sld-a', 'ct-fac-val-a', fm.baseA);
+    syncSlider('ct-fac-sld-p', 'ct-fac-val-p', fm.baseP);
+    syncSlider('ct-fac-sld-q', 'ct-fac-val-q', fm.baseQ);
+    syncSlider('ct-fac-sld-lt', 'ct-fac-val-lt', fac.plannedLT);
+    syncSlider('ct-fac-sld-ss', 'ct-fac-val-ss', fac.safetyStock);
+    syncSlider('ct-fac-sld-batch', 'ct-fac-val-batch', fac.batchSize);
+    setChecked('ct-fac-chk-oo', fac.trackOO);
+    setText('ct-fac-pipe',
+      `Station B 셋업 손실: -${fm.setupLossPct}%p (유효 A: ${fm.effA}%)  |  출고 파이프라인: ${formatPipelineSummary('FAC_TO_DC')}`);
+
+  } else if (sub === 'DISTRIBUTOR') {
+    const dc = simState.nodes.DISTRIBUTOR;
+    const dm = simState.dcMetrics;
+    setText('ct-dc-oh', `${dc.oh} EA`);
+    setText('ct-dc-cdqty', `${dm.lastCrossDocked} EA`);
+    setText('ct-dc-buf', `${dm.effectiveBuffer} EA`);
+    setText('ct-dc-occ', formatDcOccupancy(dc.oh, dm.capacityMax));
+    setText('ct-dc-cost', `$${Math.round(dc.costAcc).toLocaleString()}`);
+    syncSlider('ct-dc-sld-cd', 'ct-dc-val-cd', dm.crossDockRate);
+    syncSlider('ct-dc-sld-lt', 'ct-dc-val-lt', dc.plannedLT);
+    syncSlider('ct-dc-sld-ss', 'ct-dc-val-ss', dc.safetyStock);
+    syncSlider('ct-dc-sld-batch', 'ct-dc-val-batch', dc.batchSize);
+    setChecked('ct-dc-chk-oo', dc.trackOO);
+    setText('ct-dc-pipe', formatPipelineSummary('DC_TO_WH'));
+
+  } else if (sub === 'WHOLESALER') {
+    const wh = simState.nodes.WHOLESALER;
+    const wm = simState.whMetrics;
+    const remR = wm.reviewPeriod === 1 ? 0 : (wm.reviewPeriod - (simState.turn % wm.reviewPeriod)) % wm.reviewPeriod;
+    setText('ct-wh-oh', `${wh.oh} EA`);
+    setText('ct-wh-r', `${wm.reviewPeriod} 턴`);
+    setText('ct-wh-next', remR === 0 ? '이번 턴 발주' : `${remR} 턴 후`);
+    setText('ct-wh-act', `${wm.activityMult.toFixed(1)}x`);
+    setText('ct-wh-cost', `$${Math.round(wh.costAcc).toLocaleString()}`);
+    syncSlider('ct-wh-sld-r', 'ct-wh-val-r', wm.reviewPeriod);
+    syncSlider('ct-wh-sld-lt', 'ct-wh-val-lt', wh.plannedLT);
+    syncSlider('ct-wh-sld-ss', 'ct-wh-val-ss', wh.safetyStock);
+    syncSlider('ct-wh-sld-batch', 'ct-wh-val-batch', wh.batchSize);
+    setChecked('ct-wh-chk-oo', wh.trackOO);
+    setText('ct-wh-pipe', formatPipelineSummary('WH_TO_RET'));
+
+  } else if (sub === 'RETAILER') {
+    const ret = simState.nodes.RETAILER;
+    const rm = simState.retMetrics;
+    setText('ct-ret-oh', `${ret.oh} EA`);
+    setText('ct-ret-fill', `${fillRate}%`);
+    setText('ct-ret-bo', `${ret.backlog} EA`);
+    setText('ct-ret-ls', `${rm.lostSalesAcc} EA`);
+    setText('ct-ret-lscost', `$${Math.round(rm.lostSalesCostAcc).toLocaleString()}`);
+    syncSlider('ct-ret-sld-ls', 'ct-ret-val-ls', rm.lostSalesRate);
+    syncSlider('ct-ret-sld-online', 'ct-ret-val-online', rm.onlineShare);
+    setChecked('ct-ret-chk-pos', simState.posSharing);
+    syncSlider('ct-ret-sld-ss', 'ct-ret-val-ss', ret.safetyStock);
+    syncSlider('ct-ret-sld-batch', 'ct-ret-val-batch', ret.batchSize);
+    setChecked('ct-ret-chk-oo', ret.trackOO);
+    setText('ct-ret-pipe',
+      `오프라인 매장 비중 ${100 - rm.onlineShare}% / 온라인 드론·직배송 ${rm.onlineShare}%  |  입고 파이프라인: ${formatPipelineSummary('WH_TO_RET')}`);
+  }
+
+  redrawVisibleCharts();
+}
+
+window.__openCtDetail = (id) => {
+  simState.ctSubTab = id;
+  if (uiCache.ctTabEls) uiCache.ctTabEls.forEach((b) => b.classList.toggle('active', b.dataset.ct === id));
+  if (uiCache.ctPaneEls) uiCache.ctPaneEls.forEach((p) => p.classList.toggle('hidden', p.id !== `ct-pane-${id}`));
+  setMainTab('CT');
+};
+window.__focus3D = (id) => focusInterior(id);

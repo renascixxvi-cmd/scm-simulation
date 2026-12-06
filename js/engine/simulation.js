@@ -1,0 +1,476 @@
+// 한 턴의 순서: 입고 → 소매 수요 → 아래 단계부터 출고·발주 → 비용 → 이력.
+// 이 파일은 DOM과 Three.js를 부르지 않습니다. 턴이 끝난 뒤 화면 갱신은 js/main.js가 합니다.
+
+import {
+  NODE_IDS,
+  INBOUND_PIPE,
+  PIPE_KEYS,
+  DEFAULT_RUN,
+  DEFAULT_NODE_CONFIG,
+  WARMUP_FLOW_QTY,
+  WARMUP_PACKETS,
+  INITIAL_RAW_METRICS,
+  INITIAL_SUP_METRICS,
+  INITIAL_FAC_METRICS,
+  INITIAL_DC_METRICS,
+  INITIAL_WH_METRICS,
+  INITIAL_RET_METRICS,
+  RESET,
+  POS_FORECAST,
+  FACTORY,
+  DC,
+  WH_ACTIVITY,
+  SUPPLIER,
+  DISRUPTION,
+  RAW,
+  LEAD_TIME,
+  HISTORY_LIMIT
+} from '../config.js';
+import { getCustomerDemand } from './demand.js';
+import { computeOrderUpTo, roundUpToMoq, splitRetailShortage } from './policies.js';
+import { updateFactoryOee, lostSalesCost, addInventoryCosts, getNodeBullwhip } from './kpi.js';
+
+function emptyNodeMap(makeValue) {
+  const map = {};
+  NODE_IDS.forEach((id) => {
+    map[id] = makeValue();
+  });
+  return map;
+}
+
+function createHistory() {
+  return {
+    turns: [],
+    demand: [],
+    orders: emptyNodeMap(() => []),
+    oh: emptyNodeMap(() => []),
+    bo: emptyNodeMap(() => []),
+    oo: emptyNodeMap(() => []),
+    ship: emptyNodeMap(() => []),
+    facProd: [], facCapa: [], facRm: [], facWip: [],
+    dcCross: [], retLost: [],
+    rawReq: [], rawShip: [], rawQueue: [], rawOO: []
+  };
+}
+
+function createEmptyPipelines() {
+  const pipes = {};
+  PIPE_KEYS.forEach((key) => {
+    pipes[key] = [];
+  });
+  return pipes;
+}
+
+function createWarmupPipelines() {
+  const pipes = {};
+  PIPE_KEYS.forEach((key) => {
+    pipes[key] = WARMUP_PACKETS.map((packet) => ({
+      qty: WARMUP_FLOW_QTY,
+      sentTurn: packet.sentTurn,
+      arrivalTurn: packet.arrivalTurn
+    }));
+  });
+  return pipes;
+}
+
+export const simState = {
+  ...DEFAULT_RUN,
+  nodes: {},
+  pipelines: createEmptyPipelines(),
+  rawMetrics: { ...INITIAL_RAW_METRICS },
+  supMetrics: { ...INITIAL_SUP_METRICS },
+  facMetrics: { ...INITIAL_FAC_METRICS },
+  dcMetrics: { ...INITIAL_DC_METRICS },
+  whMetrics: { ...INITIAL_WH_METRICS },
+  retMetrics: { ...INITIAL_RET_METRICS },
+  history: createHistory()
+};
+
+export function recalcFactoryOEE() {
+  updateFactoryOee(simState.facMetrics);
+}
+
+export function getPipeSum(pipeKey) {
+  return (simState.pipelines[pipeKey] || []).reduce((acc, packet) => acc + packet.qty, 0);
+}
+
+export function getNodeOO(id) {
+  return getPipeSum(INBOUND_PIPE[id]);
+}
+
+export function getNodeBWE(id) {
+  return getNodeBullwhip(simState.history, id);
+}
+
+function receiveDuePackets(pipeKey, turn, nodeObj) {
+  const pipe = simState.pipelines[pipeKey] || [];
+  let arrivedQty = 0;
+  let ltWeighted = 0;
+  const remaining = [];
+  for (const pkt of pipe) {
+    if (pkt.arrivalTurn <= turn) {
+      arrivedQty += pkt.qty;
+      ltWeighted += pkt.qty * Math.max(1, turn - pkt.sentTurn);
+    } else {
+      remaining.push(pkt);
+    }
+  }
+  simState.pipelines[pipeKey] = remaining;
+  if (arrivedQty > 0 && nodeObj) {
+    nodeObj.actualLT = +(nodeObj.actualLT * LEAD_TIME.emaPrevious + (ltWeighted / arrivedQty) * LEAD_TIME.emaObserved).toFixed(1);
+  }
+  return arrivedQty;
+}
+
+function dispatchPacket(pipeKey, qty, turn, ltTurns) {
+  if (qty <= 0) return;
+  const effLT = Math.max(LEAD_TIME.minTurns, Math.round(ltTurns));
+  if (!simState.pipelines[pipeKey]) simState.pipelines[pipeKey] = [];
+  simState.pipelines[pipeKey].push({
+    qty,
+    sentTurn: turn,
+    arrivalTurn: turn + effLT
+  });
+}
+
+export function initSim(preserveSettings = true) {
+  const prevCfg = {};
+  if (preserveSettings && Object.keys(simState.nodes).length > 0) {
+    NODE_IDS.forEach((id) => {
+      const node = simState.nodes[id];
+      prevCfg[id] = {
+        plannedLT: node.plannedLT,
+        safetyStock: node.safetyStock,
+        batchSize: node.batchSize,
+        trackOO: node.trackOO
+      };
+    });
+  }
+
+  simState.turn = 0;
+  simState.running = false;
+  simState.lastDemand = simState.baseDemand;
+  simState.totalCost = 0;
+
+  NODE_IDS.forEach((id) => {
+    const defaults = DEFAULT_NODE_CONFIG[id];
+    const kept = prevCfg[id] || defaults;
+    simState.nodes[id] = {
+      id,
+      oh: defaults.initOH,
+      backlog: 0,
+      plannedLT: kept.plannedLT,
+      actualLT: kept.plannedLT,
+      safetyStock: kept.safetyStock,
+      batchSize: kept.batchSize,
+      trackOO: kept.trackOO,
+      holdCost: defaults.holdCost,
+      boCost: defaults.boCost,
+      lastOrder: RESET.flowQty,
+      lastIncomingOrder: RESET.flowQty,
+      lastShipped: RESET.flowQty,
+      lastArrived: RESET.flowQty,
+      manualOrder: null,
+      costAcc: 0,
+      demandAcc: 0,
+      fulfilledAcc: 0
+    };
+  });
+
+  simState.pipelines = createWarmupPipelines();
+
+  simState.rawMetrics.pendingQueue = 0;
+  simState.rawMetrics.lastRequested = RESET.flowQty;
+  simState.rawMetrics.lastDispatched = RESET.flowQty;
+  simState.rawMetrics.expediteCostAcc = 0;
+  simState.rawMetrics.utilPct = Math.min(100, Math.round((RESET.flowQty / Math.max(1, simState.rawMetrics.dailyCapa)) * 100));
+
+  simState.supMetrics.discountSavedAcc = 0;
+  simState.supMetrics.onTimeOrders = 0;
+  simState.supMetrics.totalOrders = 0;
+  simState.supMetrics.lastBatchSurge = 0;
+
+  simState.facMetrics.overtimeCostAcc = 0;
+  simState.facMetrics.rmStock = RESET.factoryRmStock;
+  simState.facMetrics.wip = RESET.factoryWip;
+  simState.facMetrics.lastProd = RESET.factoryLastProd;
+  simState.facMetrics.starvationLast = 0;
+  simState.facMetrics.starvationAcc = 0;
+  recalcFactoryOEE();
+
+  simState.dcMetrics.lastCrossDocked = RESET.dcLastCrossDocked;
+  simState.dcMetrics.effectiveBuffer = Math.round(
+    simState.nodes.DISTRIBUTOR.safetyStock * (1 - simState.dcMetrics.crossDockRate / DC.initBufferDivisor)
+  );
+
+  simState.whMetrics.accumDemand = 0;
+  simState.whMetrics.lastOrderBatch = RESET.flowQty;
+  simState.whMetrics.lastArrivalQty = RESET.flowQty;
+  simState.whMetrics.activityMult = RESET.wholesalerActivity;
+
+  simState.retMetrics.lastLostSales = 0;
+  simState.retMetrics.lostSalesAcc = 0;
+  simState.retMetrics.lostSalesCostAcc = 0;
+
+  simState.history = createHistory();
+}
+
+export function advanceTurn() {
+  simState.turn += 1;
+  const t = simState.turn;
+  const sup = simState.nodes.SUPPLIER;
+  const fac = simState.nodes.FACTORY;
+  const dc = simState.nodes.DISTRIBUTOR;
+  const wh = simState.nodes.WHOLESALER;
+  const ret = simState.nodes.RETAILER;
+
+  recalcFactoryOEE();
+
+  // 1. 도착 예정 턴이 된 화물 입고
+  const supArr = receiveDuePackets('RAW_IN', t, sup);
+  sup.oh += supArr;
+  sup.lastArrived = supArr;
+
+  const facRmArr = receiveDuePackets('SUP_TO_FAC', t, fac);
+  simState.facMetrics.rmStock += facRmArr;
+  fac.lastArrived = facRmArr;
+
+  const dcArr = receiveDuePackets('FAC_TO_DC', t, dc);
+  dc.lastArrived = dcArr;
+  const cdPct = simState.dcMetrics.crossDockRate / 100;
+  const dcCrossQty = Math.round(dcArr * cdPct);
+  const dcPutawayQty = dcArr - dcCrossQty;
+  dc.oh += dcPutawayQty;
+  simState.dcMetrics.lastCrossDocked = dcCrossQty;
+
+  const whArr = receiveDuePackets('DC_TO_WH', t, wh);
+  wh.oh += whArr;
+  wh.lastArrived = whArr;
+  simState.whMetrics.lastArrivalQty = whArr;
+
+  const retArr = receiveDuePackets('WH_TO_RET', t, ret);
+  ret.oh += retArr;
+  ret.lastArrived = retArr;
+
+  // 2. 소매 수요. 못 채운 수량은 이탈과 이월로 나뉩니다.
+  const demand = getCustomerDemand(t, simState.scenario, simState.baseDemand);
+  simState.lastDemand = demand;
+  ret.lastIncomingOrder = demand;
+  ret.demandAcc += demand;
+
+  const retAvail = ret.oh;
+  const retNeed = demand + ret.backlog;
+  const retSold = Math.min(retAvail, retNeed);
+  ret.oh -= retSold;
+  ret.lastShipped = retSold;
+  ret.fulfilledAcc += Math.min(demand, retSold);
+
+  const retUnmet = Math.max(0, retNeed - retSold);
+  const shortage = splitRetailShortage(retUnmet, simState.retMetrics.lostSalesRate);
+  const lostNow = shortage.lost;
+  ret.backlog = shortage.backlog;
+  simState.retMetrics.lastLostSales = lostNow;
+  simState.retMetrics.lostSalesAcc += lostNow;
+  const lsCost = lostSalesCost(lostNow);
+  simState.retMetrics.lostSalesCostAcc += lsCost;
+  ret.costAcc += lsCost;
+
+  // 3. 아래 단계에서 위 단계로 발주
+  const forecastD = simState.posSharing
+    ? (demand * POS_FORECAST.demandWeight + simState.baseDemand * POS_FORECAST.baseWeight)
+    : null;
+
+  function computeOrder(node, observedD, extraLT = 0, ssMult = 1.0) {
+    return computeOrderUpTo(node, observedD, {
+      forecastDemand: forecastD,
+      extraLeadTime: extraLT,
+      safetyMultiplier: ssMult,
+      mode: simState.mode,
+      selectedNodeId: simState.selectedNodeId,
+      onOrderQty: node.trackOO ? getNodeOO(node.id) : 0
+    });
+  }
+
+  const retOrder = computeOrder(ret, demand);
+  ret.lastOrder = retOrder;
+
+  wh.lastIncomingOrder = retOrder;
+  wh.demandAcc += retOrder;
+  const whNeed = retOrder + wh.backlog;
+  const whShip = Math.min(wh.oh, whNeed);
+  wh.oh -= whShip;
+  wh.backlog = whNeed - whShip;
+  wh.lastShipped = whShip;
+  wh.fulfilledAcc += Math.min(retOrder, whShip);
+  dispatchPacket('WH_TO_RET', whShip, t, wh.plannedLT);
+
+  const wm = simState.whMetrics;
+  wm.accumDemand += retOrder;
+  let whOrder = 0;
+  if (t % wm.reviewPeriod === 0) {
+    const avgD = wm.accumDemand / wm.reviewPeriod;
+    whOrder = computeOrder(wh, avgD, wm.reviewPeriod - 1);
+    wm.accumDemand = 0;
+    wm.lastOrderBatch = whOrder;
+  }
+  wh.lastOrder = whOrder;
+  wm.activityMult = whArr > WH_ACTIVITY.busyArrivalQty
+    ? WH_ACTIVITY.busy
+    : (whOrder > 0 ? WH_ACTIVITY.ordering : WH_ACTIVITY.idle);
+
+  dc.lastIncomingOrder = whOrder;
+  dc.demandAcc += whOrder;
+  const dcNeed = whOrder + dc.backlog;
+  const dcCrossShip = Math.min(dcCrossQty, dcNeed);
+  const dcRemCross = dcCrossQty - dcCrossShip;
+  dc.oh += dcRemCross;
+  const dcStorageShip = Math.min(dc.oh, dcNeed - dcCrossShip);
+  dc.oh -= dcStorageShip;
+  const dcTotalShip = dcCrossShip + dcStorageShip;
+  dc.backlog = dcNeed - dcTotalShip;
+  dc.lastShipped = dcTotalShip;
+  dc.fulfilledAcc += Math.min(whOrder, dcTotalShip);
+  if (dcCrossShip > 0) {
+    dispatchPacket('DC_TO_WH', dcCrossShip, t, Math.max(LEAD_TIME.minTurns, dc.plannedLT - DC.crossDockLtSaved));
+  }
+  if (dcStorageShip > 0) {
+    dispatchPacket('DC_TO_WH', dcStorageShip, t, dc.plannedLT);
+  }
+  const dcBufMult = Math.max(DC.bufferFloor, 1 - cdPct * DC.bufferCrossDockWeight);
+  simState.dcMetrics.effectiveBuffer = Math.round(dc.safetyStock * dcBufMult);
+  const dcOrder = computeOrder(dc, whOrder || simState.baseDemand, 0, dcBufMult);
+  dc.lastOrder = dcOrder;
+
+  // 공장: 완제품 생산 후 물류센터로 출고
+  fac.lastIncomingOrder = dcOrder;
+  fac.demandAcc += dcOrder;
+  const fm = simState.facMetrics;
+  const fgTarget = dcOrder + fac.backlog + fac.safetyStock;
+  let prodReq = Math.max(0, fgTarget - fac.oh);
+  if (prodReq > 0 && fm.lotSize > FACTORY.lotRoundAbove) {
+    prodReq = Math.ceil(prodReq / fm.lotSize) * fm.lotSize;
+  }
+  const capaBound = Math.min(prodReq, fm.effCapa);
+  const actualProd = Math.min(capaBound, fm.rmStock);
+  const starvation = Math.max(0, capaBound - fm.rmStock);
+  fm.rmStock -= actualProd;
+  fm.lastProd = actualProd;
+  fm.starvationLast = starvation;
+  fm.starvationAcc += starvation;
+  fac.oh += actualProd;
+
+  const wipDrain = fm.overtime ? FACTORY.wipDrainOvertime : FACTORY.wipDrainNormal;
+  fm.wip = Math.max(
+    FACTORY.minWip,
+    Math.round(fm.wip * (1 - wipDrain) + actualProd * FACTORY.wipFromProd + fm.setupLossPct * FACTORY.wipFromSetup)
+  );
+
+  const facNeed = dcOrder + fac.backlog;
+  const facShip = Math.min(fac.oh, facNeed);
+  fac.oh -= facShip;
+  fac.backlog = facNeed - facShip;
+  fac.lastShipped = facShip;
+  fac.fulfilledAcc += Math.min(dcOrder, facShip);
+  dispatchPacket('FAC_TO_DC', facShip, t, fac.plannedLT);
+
+  if (fm.overtime) {
+    const otCost = FACTORY.overtimeFixedCost + actualProd * FACTORY.overtimeUnitCost;
+    fm.overtimeCostAcc += otCost;
+    fac.costAcc += otCost;
+  }
+
+  // 공장의 원자재 발주. order-up-to는 이 노드의 oh를 보유로 보므로, 공장에서는 완제품 재고입니다.
+  let facRmOrder = computeOrder(fac, dcOrder || simState.baseDemand);
+  facRmOrder = roundUpToMoq(facRmOrder, simState.supMetrics.moq);
+  fac.lastOrder = facRmOrder;
+
+  sup.lastIncomingOrder = facRmOrder;
+  sup.demandAcc += facRmOrder;
+  simState.supMetrics.totalOrders += 1;
+  const supNeed = facRmOrder + sup.backlog;
+  const disruptCap = simState.disruption ? Math.round(supNeed * DISRUPTION.supplierShipFraction) : supNeed;
+  const supShip = Math.min(sup.oh, disruptCap);
+  sup.oh -= supShip;
+  sup.backlog = supNeed - supShip;
+  sup.lastShipped = supShip;
+  sup.fulfilledAcc += Math.min(facRmOrder, supShip);
+  if (supShip >= facRmOrder) simState.supMetrics.onTimeOrders += 1;
+
+  if (facRmOrder >= simState.supMetrics.qtyDiscountThreshold) {
+    simState.supMetrics.discountSavedAcc += Math.round(facRmOrder * SUPPLIER.discountRate);
+  }
+  simState.supMetrics.lastBatchSurge = supShip >= Math.max(SUPPLIER.surgeFloorQty, simState.supMetrics.moq) ? supShip : 0;
+
+  const supShipLT = sup.plannedLT + (simState.disruption ? DISRUPTION.supplierExtraLt : 0);
+  dispatchPacket('SUP_TO_FAC', supShip, t, supShipLT);
+
+  const supReplenish = computeOrder(sup, facRmOrder || simState.baseDemand);
+  sup.lastOrder = supReplenish;
+
+  // 외부 원자재 터미널: 통관 리드타임, 일일 처리량, 특송
+  const rtm = simState.rawMetrics;
+  rtm.lastRequested = supReplenish;
+  const rawNeed = supReplenish + rtm.pendingQueue;
+  const effRawCapa = simState.disruption
+    ? Math.max(DISRUPTION.rawCapaMin, Math.round(rtm.dailyCapa * DISRUPTION.rawCapaFraction))
+    : rtm.dailyCapa;
+  const rawDispatched = Math.min(rawNeed, effRawCapa);
+  rtm.pendingQueue = rawNeed - rawDispatched;
+  rtm.lastDispatched = rawDispatched;
+  rtm.utilPct = effRawCapa > 0 ? Math.min(100, Math.round((rawDispatched / effRawCapa) * 100)) : 0;
+
+  let rawShipLT = sup.plannedLT + rtm.customsLT + (simState.disruption ? DISRUPTION.rawExtraLt : 0);
+  if (rtm.expedite) {
+    rawShipLT = RAW.expediteLt;
+    if (rawDispatched > 0) {
+      rtm.expediteCostAcc += RAW.expediteFixedCost + rawDispatched * RAW.expediteUnitCost;
+    }
+  }
+  dispatchPacket('RAW_IN', rawDispatched, t, rawShipLT);
+
+  addInventoryCosts(simState);
+
+  const history = simState.history;
+  history.turns.push(t);
+  history.demand.push(demand);
+  NODE_IDS.forEach((id) => {
+    const node = simState.nodes[id];
+    history.orders[id].push(node.lastOrder);
+    history.oh[id].push(node.oh);
+    history.bo[id].push(node.backlog);
+    history.oo[id].push(getNodeOO(id));
+    history.ship[id].push(node.lastShipped);
+  });
+  history.facProd.push(fm.lastProd);
+  history.facCapa.push(fm.effCapa);
+  history.facRm.push(fm.rmStock);
+  history.facWip.push(fm.wip);
+  history.dcCross.push(dcCrossShip);
+  history.retLost.push(lostNow);
+  history.rawReq.push(rtm.lastRequested);
+  history.rawShip.push(rtm.lastDispatched);
+  history.rawQueue.push(rtm.pendingQueue);
+  history.rawOO.push(getPipeSum('RAW_IN'));
+
+  if (history.turns.length > HISTORY_LIMIT) {
+    history.turns.shift();
+    history.demand.shift();
+    NODE_IDS.forEach((id) => {
+      history.orders[id].shift();
+      history.oh[id].shift();
+      history.bo[id].shift();
+      history.oo[id].shift();
+      history.ship[id].shift();
+    });
+    history.facProd.shift();
+    history.facCapa.shift();
+    history.facRm.shift();
+    history.facWip.shift();
+    history.dcCross.shift();
+    history.retLost.shift();
+    history.rawReq.shift();
+    history.rawShip.shift();
+    history.rawQueue.shift();
+    history.rawOO.shift();
+  }
+}
