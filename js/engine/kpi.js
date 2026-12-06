@@ -60,11 +60,23 @@ export function calcVariance(values) {
   return slice.reduce((sum, value) => sum + (value - mean) ** 2, 0) / slice.length;
 }
 
-// 발주 분산 / 소비자 수요 분산. 수요 분산이 아주 작으면 1.0.
+// 발주 분산 / 소비자 수요 분산 (최근 BULLWHIP.window턴, 단계별).
+// 표본이 minSamples 미만이거나 수요 분산이 0에 가까우면 null입니다.
+// 화면은 null을 '—'로 보여 줍니다. 분모에 작은 양수를 넣지 않습니다.
+// 수요가 거의 안 흔들리면 그 나눗셈이 비율을 터뜨리기 때문입니다.
+// 계산값에는 상한·하한을 두지 않습니다. 눈금이 필요하면 그 그림만 제한합니다.
 export function getNodeBullwhip(history, nodeId) {
-  const demandVariance = calcVariance(history.demand);
-  const orderVariance = calcVariance(history.orders[nodeId]);
-  if (demandVariance < BULLWHIP.minDemandVariance) return BULLWHIP.neutral;
-  const ratio = +(orderVariance / demandVariance).toFixed(BULLWHIP.decimals);
-  return Math.min(BULLWHIP.max, Math.max(BULLWHIP.min, ratio));
+  const demand = history.demand;
+  const orders = (history.orders && history.orders[nodeId]) || [];
+  if (demand.length < BULLWHIP.minSamples || orders.length < BULLWHIP.minSamples) return null;
+  const demandVariance = calcVariance(demand);
+  const orderVariance = calcVariance(orders);
+  if (!(demandVariance >= BULLWHIP.minDemandVariance)) return null;
+  return +(orderVariance / demandVariance).toFixed(BULLWHIP.decimals);
+}
+
+// null이나 유한하지 않은 값은 '—'. 숫자는 소수 자리만 맞추고 자르지 않습니다.
+export function formatBullwhip(ratio) {
+  if (typeof ratio !== 'number' || !Number.isFinite(ratio)) return '—';
+  return `${ratio.toFixed(BULLWHIP.decimals)}x`;
 }
