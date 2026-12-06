@@ -26,7 +26,8 @@ import {
   LEAD_TIME,
   HISTORY_LIMIT
 } from '../config.js';
-import { getCustomerDemand } from './demand.js';
+import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed, normalizeDemandCv } from './demand.js';
+import { mulberry32 } from './rng.js';
 import { computeOrderUpTo, roundUpToMoq, splitRetailShortage } from './policies.js';
 import { updateFactoryOee, lostSalesCost, addInventoryCosts, getNodeBullwhip } from './kpi.js';
 
@@ -83,7 +84,10 @@ export const simState = {
   dcMetrics: { ...INITIAL_DC_METRICS },
   whMetrics: { ...INITIAL_WH_METRICS },
   retMetrics: { ...INITIAL_RET_METRICS },
-  history: createHistory()
+  history: createHistory(),
+  // history.demand(최근 40턴)와 별개로, 초기화 이후 전체 수요를 누적합니다.
+  demandStats: { n: 0, sum: 0, sumSq: 0 },
+  rng: null
 };
 
 export function recalcFactoryOEE() {
@@ -100,6 +104,21 @@ export function getNodeOO(id) {
 
 export function getNodeBWE(id) {
   return getNodeBullwhip(simState.history, id);
+}
+
+// 대시보드용. μ는 이번 턴의 시나리오 평균이고, 턴이 없으면 baseDemand입니다.
+export function getDemandObservation() {
+  const mu = simState.turn > 0
+    ? getScenarioMean(simState.turn, simState.scenario, simState.baseDemand)
+    : simState.baseDemand;
+  return {
+    seed: simState.seed,
+    dist: simState.demandDist,
+    cv: simState.demandCV,
+    mu,
+    theoreticalCv: mu > 0 ? 1 / Math.sqrt(mu) : null,
+    realized: summarizeDemandStats(simState.demandStats)
+  };
 }
 
 function receiveDuePackets(pipeKey, turn, nodeObj) {
@@ -213,6 +232,13 @@ export function initSim(preserveSettings = true) {
   simState.retMetrics.lostSalesCostAcc = 0;
 
   simState.history = createHistory();
+
+  // 시드·CV·분포는 시나리오처럼 유지합니다. 난수 수열과 실측 통계만 다시 시작합니다.
+  simState.seed = normalizeSeed(simState.seed);
+  simState.demandCV = normalizeDemandCv(simState.demandCV);
+  if (simState.demandDist !== 'poisson') simState.demandDist = 'normal';
+  simState.rng = mulberry32(simState.seed);
+  simState.demandStats = { n: 0, sum: 0, sumSq: 0 };
 }
 
 export function advanceTurn() {
@@ -253,8 +279,20 @@ export function advanceTurn() {
   ret.lastArrived = retArr;
 
   // 2. 소매 수요. 못 채운 수량은 이탈과 이월로 나뉩니다.
-  const demand = getCustomerDemand(t, simState.scenario, simState.baseDemand);
+  // 난수는 getCustomerDemand 안에서만 소비합니다.
+  const demand = getCustomerDemand(
+    t,
+    simState.scenario,
+    simState.baseDemand,
+    simState.demandCV,
+    simState.demandDist,
+    simState.rng
+  );
   simState.lastDemand = demand;
+  const demandStats = simState.demandStats;
+  demandStats.n += 1;
+  demandStats.sum += demand;
+  demandStats.sumSq += demand * demand;
   ret.lastIncomingOrder = demand;
   ret.demandAcc += demand;
 

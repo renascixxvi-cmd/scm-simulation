@@ -2,7 +2,7 @@
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
 import { NODE_IDS, NODE_META } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, recalcFactoryOEE } from '../engine/simulation.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, recalcFactoryOEE } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy } from '../engine/kpi.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
@@ -356,9 +356,45 @@ export function initOverviewMatrixRows() {
   });
 }
 
+function syncDemandHeaderChrome() {
+  const distEl = getEl('sel-demand-dist');
+  const slider = getEl('sld-demand-cv');
+  const wrap = getEl('cv-demand-wrap');
+  if (!distEl || !slider) return;
+  const poisson = distEl.value === 'poisson';
+  if (slider.disabled !== poisson) slider.disabled = poisson;
+  if (wrap) wrap.classList.toggle('is-disabled', poisson);
+  if (poisson) {
+    const obs = getDemandObservation();
+    const cvTxt = obs.theoreticalCv == null ? '—' : obs.theoreticalCv.toFixed(2);
+    setText('val-demand-cv', `1/√μ ${cvTxt}`);
+    const hint = `포아송은 변동계수를 쓰지 않습니다. 이론 CV = 1/√평균 = ${cvTxt} (μ ${obs.mu})`;
+    slider.title = hint;
+    if (wrap) wrap.title = hint;
+  } else {
+    setText('val-demand-cv', Number(slider.value).toFixed(2));
+    const hint = '정규분포 변동계수. 0이면 기존 수요와 같습니다.';
+    slider.title = hint;
+    if (wrap) wrap.title = hint;
+  }
+}
+
+function formatDemandCard() {
+  const obs = getDemandObservation();
+  const realized = obs.realized;
+  const setting = obs.dist === 'poisson'
+    ? `포아송 · 이론 CV ${obs.theoreticalCv == null ? '—' : obs.theoreticalCv.toFixed(3)} (μ ${obs.mu})`
+    : `정규 · CV ${Number(obs.cv).toFixed(2)}`;
+  const real = realized.n >= 2 && realized.cv != null
+    ? `실측 평균 ${realized.mean.toFixed(1)} · σ ${realized.std.toFixed(1)} · CV ${realized.cv.toFixed(3)} · n=${realized.n}`
+    : `실측 대기 · n=${realized.n}`;
+  return { setting, real };
+}
+
 export function syncAllUI() {
   // 1. Always sync Top Header (always visible)
   setText('hdr-turn', `TURN ${simState.turn}`);
+  syncDemandHeaderChrome();
   setText('btn-play', simState.running ? '일시정지' : '재생');
   setChecked('chk-pos', simState.posSharing);
   setChecked('chk-disrupt', simState.disruption);
@@ -443,6 +479,9 @@ function syncControlTowerUI(fillRate, supBwe) {
     setText('ct-ov-bwe', `${supBwe.toFixed(1)}x`);
     setText('ct-ov-oee', `${simState.facMetrics.oee}%`);
     setText('ct-ov-lost', `$${Math.round(simState.retMetrics.lostSalesCostAcc).toLocaleString()}`);
+    const demandCard = formatDemandCard();
+    setText('ct-ov-demand-set', demandCard.setting);
+    setText('ct-ov-demand-real', demandCard.real);
 
     if (!uiCache.matrixRows) initOverviewMatrixRows();
     NODE_IDS.forEach((id) => {
