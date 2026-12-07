@@ -10,6 +10,7 @@ import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './do
 import { redrawVisibleCharts } from './charts.js';
 import { registerProcessHandlers, ensureProcessEditors } from './processPanel.js';
 import { closeFactoryStagePopover, syncFactoryStagePopover } from './factoryStagePopover.js';
+import { closeDcZonePopover, syncDcZonePopover } from './dcZonePopover.js';
 
 function formatPipelineSummary(pipeKey) {
   const arr = simState.pipelines[pipeKey];
@@ -42,6 +43,7 @@ export function focusInterior(id) {
     });
   }
   closeFactoryStagePopover();
+  closeDcZonePopover();
   if (sceneRef.current) {
     sceneRef.current.focusNode(id);
     sceneRef.current.applyCutawayVisibility();
@@ -56,6 +58,7 @@ export function exitInterior() {
   const camPresets = getEl('cam-presets');
   if (camPresets) camPresets.classList.add('hidden');
   closeFactoryStagePopover();
+  closeDcZonePopover();
   if (sceneRef.current) {
     sceneRef.current.resetCamera();
     sceneRef.current.applyCutawayVisibility();
@@ -479,6 +482,7 @@ export function syncAllUI() {
   }
   ensureProcessEditors();
   syncFactoryStagePopover();
+  syncDcZonePopover();
 }
 
 function sync3DInspectorUI(fillRate, supBwe) {

@@ -92,10 +92,12 @@ export const nodeIndustryInteriorMethods = {
     const silverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.25 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
 
-    // 1. Add dynamic floor overlay plane to each of the 5 other interiors
+    // 1. Add dynamic floor overlay plane to each of the other interiors (DISTRIBUTOR uses dcInterior.js 5-zone floor)
     OTHER_NODES.forEach((nodeId) => {
       const parent = this.interiors && this.interiors[nodeId];
       if (!parent) return;
+      this.nodeInteriorSets[nodeId] = {};
+      if (nodeId === 'DISTRIBUTOR') return;
       const initTex = makeNodeFloorTexture(nodeId, 'traditional', false);
       this.nodeFloorTextures[`${nodeId}|traditional|0`] = initTex;
       const mat = new THREE.MeshStandardMaterial({ map: initTex, roughness: 0.78, metalness: 0.04 });
@@ -104,7 +106,6 @@ export const nodeIndustryInteriorMethods = {
       plane.position.set(0, 0.246, 0);
       parent.add(plane);
       this.nodeFloorMats[nodeId] = mat;
-      this.nodeInteriorSets[nodeId] = {};
     });
 
     const makeSet = (nodeId, modelId) => {

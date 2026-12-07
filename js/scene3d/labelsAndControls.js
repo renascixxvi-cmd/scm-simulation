@@ -1,7 +1,7 @@
 // 3D 플로팅 라벨, 컷어웨이 가시성, 야간 모드, 카메라 및 포인터 제어
 import { NODE_IDS, NODE_META, getNodeDisplayMeta, getIndustryFactoryTheme, getIndustryNodeInteriorMeta } from '../config.js';
 import { simState, getPipeSum, isNodeBypassed } from '../engine/simulation.js';
-import { getNodeBullwhip } from '../engine/kpi.js';
+import { getNodeBullwhip, formatDcOccupancy } from '../engine/kpi.js';
 const THREE = globalThis.THREE;
 
 function getNodeBWE(id) {
@@ -55,7 +55,8 @@ export const labelAndControlMethods = {
             this.stationLabelRefs[id] = [];
             Object.entries(this.stationAnchors[id] || {}).forEach(([stKey, st]) => {
               const sEl = document.createElement('div');
-              sEl.className = id === 'FACTORY' ? 'st-label is-interactive' : 'st-label';
+              const isInteractive = id === 'FACTORY' || id === 'DISTRIBUTOR';
+              sEl.className = isInteractive ? 'st-label is-interactive' : 'st-label';
               sEl.textContent = st.label;
               sEl.style.left = '0px';
               sEl.style.top = '0px';
@@ -67,6 +68,14 @@ export const labelAndControlMethods = {
                   e.stopPropagation();
                   if (typeof this._selectFactoryStage === 'function') {
                     this._selectFactoryStage(stKey);
+                  }
+                });
+              } else if (id === 'DISTRIBUTOR') {
+                sEl.title = '클릭하여 이 물류 구역의 작동 설명과 크로스도킹·안전재고를 바로 제어합니다';
+                sEl.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (typeof this._selectDcZone === 'function') {
+                    this._selectDcZone(stKey);
                   }
                 });
               }
@@ -327,6 +336,18 @@ export const labelAndControlMethods = {
             return hits.length > 0 ? hits[0].object.userData.facStageId : null;
           };
 
+          const pickDcZone = (e) => {
+            if (simState.focusedInteriorId !== 'DISTRIBUTOR' || !this.dcZoneHits || !this.dcZoneHits.length) {
+              return null;
+            }
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.pointer, this.camera);
+            const hits = this.raycaster.intersectObjects(this.dcZoneHits, false);
+            return hits.length > 0 ? hits[0].object.userData.dcZoneId : null;
+          };
+
           this.canvas.addEventListener('pointerdown', (e) => {
             dragging = true; moved = false; startX = e.clientX; startY = e.clientY;
           });
@@ -348,6 +369,9 @@ export const labelAndControlMethods = {
             } else if (simState.focusedInteriorId === 'FACTORY' && e.target === this.canvas) {
               const stageId = pickFactoryStage(e);
               this.canvas.style.cursor = stageId ? 'pointer' : 'grab';
+            } else if (simState.focusedInteriorId === 'DISTRIBUTOR' && e.target === this.canvas) {
+              const zoneId = pickDcZone(e);
+              this.canvas.style.cursor = zoneId ? 'pointer' : 'grab';
             }
           });
           window.addEventListener('pointerup', () => { dragging = false; });
@@ -362,6 +386,13 @@ export const labelAndControlMethods = {
               const stageId = pickFactoryStage(e);
               if (stageId && typeof this._selectFactoryStage === 'function') {
                 this._selectFactoryStage(stageId);
+              }
+              return;
+            }
+            if (simState.focusedInteriorId === 'DISTRIBUTOR') {
+              const zoneId = pickDcZone(e);
+              if (zoneId && typeof this._selectDcZone === 'function') {
+                this._selectDcZone(zoneId);
               }
               return;
             }
@@ -462,6 +493,23 @@ export const labelAndControlMethods = {
                     'is-bottleneck',
                     Boolean(fm.processOpen && stage && !stage.downThisTurn && fm.openBottleneckId === stage.id)
                   );
+                } else if (id === 'DISTRIBUTOR') {
+                  const dc = simState.nodes.DISTRIBUTOR;
+                  const dm = simState.dcMetrics;
+                  const whBypassed = isNodeBypassed('WHOLESALER');
+                  let dcText = stRef.baseLabel || '';
+                  if (dc && dm) {
+                    if (stRef.stageKey === 'INBOUND') dcText = `01 입고·스캔 · +${dc.lastArrived} EA`;
+                    else if (stRef.stageKey === 'ASRS') dcText = `02 AS/RS 랙 · ${formatDcOccupancy(dc.oh, dm.capacityMax)} (${dc.oh} EA)`;
+                    else if (stRef.stageKey === 'CROSSDOCK') dcText = `03 크로스도킹 · ${dm.crossDockRate}% (${dm.lastCrossDocked} EA)`;
+                    else if (stRef.stageKey === 'SORTER') dcText = `04 자동 분류기 · 출고 ${dc.lastShipped} EA`;
+                    else if (stRef.stageKey === 'DISPATCH') {
+                      const title = whBypassed ? '05 직배송 출하' : '05 출하 도크';
+                      dcText = dc.backlog > 0 ? `${title} · 미납 ${dc.backlog}` : `${title} · 정상`;
+                    }
+                  }
+                  if (stRef.el.textContent !== dcText) stRef.el.textContent = dcText;
+                  stRef.el.classList.toggle('is-down', Boolean(stRef.stageKey === 'DISPATCH' && dc && dc.backlog > 0));
                 } else {
                   const indMeta = getIndustryNodeInteriorMeta(id, simState.modelId);
                   const customText = (indMeta.labels && indMeta.labels[stRef.stageKey]) || stRef.baseLabel || '';

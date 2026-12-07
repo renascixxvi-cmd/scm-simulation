@@ -17,6 +17,7 @@ import {
 import { redrawVisibleCharts } from './charts.js';
 import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
+import { bindDcZonePopover } from './dcZonePopover.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -48,6 +49,7 @@ export function bindEvents(commitTurn) {
   uiCache.ctTabEls.forEach((b) => b.addEventListener('click', () => setCtSubTab(b.dataset.ct)));
   initSnapshotControls();
   bindFactoryStagePopover(syncAllUI);
+  bindDcZonePopover(syncAllUI);
   const camPresetBtns = Array.from(document.querySelectorAll('[data-cam-preset]'));
   camPresetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
