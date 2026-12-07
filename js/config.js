@@ -592,3 +592,71 @@ export function getIndustryNodeInteriorMeta(nodeId, modelId = DEFAULT_MODEL_ID) 
   const byModel = INDUSTRY_NODE_INTERIOR_META[modelId] || INDUSTRY_NODE_INTERIOR_META[DEFAULT_MODEL_ID];
   return (byModel && byModel[nodeId]) || { bg: '#f8fafc', banner: nodeId, labels: {} };
 }
+
+// 업종별 상세 가이드 및 각 공급망 구성요소(01~05)의 역할 설명
+export const INDUSTRY_GUIDE_DATA = {
+  traditional: {
+    examples: '소비재(FMCG) · 식음료 · 가전 오프라인 유통 (Beer Game 표준)',
+    summary: '제조사에서 도매·소매를 거쳐 소비자에게 전달되는 전형적인 5단계 직렬 공급망입니다. 각 단계가 독립 발주할 때 상류로 갈수록 주문 변동이 커지는 채찍효과(BWE)를 관찰하기 가장 좋습니다.',
+    focusKpi: '상류 채찍효과(BWE) · 총 SCM 비용 · 소매 충족률',
+    nodeRoles: {
+      SUPPLIER:    { role: '외부 원자재를 조달해 공장에 공급합니다. 최소주문수량(MOQ)과 대량 할인 조건에 따라 발주 배치가 결정됩니다.', levers: 'MOQ · 계획 LT · 원자재 교란' },
+      FACTORY:     { role: '원자재를 완제품으로 제조·조립합니다. 로트 크기(셋업 손실), 설비 OEE, 5공정 오픈 모드 병목이 생산량을 좌우합니다.', levers: '로트 크기 · 특근 · 5공정 오픈 모드' },
+      DISTRIBUTOR: { role: '공장 완제품을 AS/RS 랙에 보관하거나 크로스도킹으로 즉시 분류해 도매상으로 출고합니다.', levers: '크로스도킹 비율 · 안전재고 · 계획 LT' },
+      WHOLESALER:  { role: '대량 입고된 상품을 주기적 검토(Review Period)로 모아 소매상 단위로 소분·배송합니다.', levers: '발주 주기(R) · 안전재고 · 배치 크기' },
+      RETAILER:    { role: '최종 소비자 수요를 직접 응대합니다. 품절 시 고객 이탈(Lost Sales)과 이월 주문(Backorder)이 발생합니다.', levers: 'POS 공유 · 결품 이탈률 · 온라인 비중' }
+    }
+  },
+  d2c: {
+    examples: '쿠팡(로켓배송) · 아마존(Prime) · 무신사 직매입 풀필먼트',
+    summary: '중간 도매상을 생략하고 자동화 풀필먼트 센터(FC)에서 소비자로 직배송하는 4단계 고속 구조입니다. POS 실시간 공유와 AGV·소팅봇 자동화로 당일 출고율(Same-Day SLA)을 극대화합니다.',
+    focusKpi: '당일 출고율(Same-Day SLA) · FC 처리 한도 · 총비용',
+    nodeRoles: {
+      SUPPLIER:    { role: 'D2C 브랜드 전용 원부자재를 빠르게 납품해 제조 리드타임을 최소화합니다.', levers: 'MOQ · 계획 LT · 안전재고' },
+      FACTORY:     { role: '온라인 수요 변동에 맞춰 고속 성형·모듈 조립 후 택배 단위 완제품을 풀필먼트 센터로 직납합니다.', levers: '로트 크기 · 특근 · 5공정 제어' },
+      DISTRIBUTOR: { role: '쿠팡/아마존형 풀필먼트 센터(FC). 랜덤 스토우·AGV Kiva 파드·오토배거·소팅봇으로 주문을 당일 처리해 소비자로 직배송합니다.', levers: 'AGV·소팅봇 자동화 · 크로스도킹 · 안전재고' },
+      WHOLESALER:  { role: 'D2C 직배송 구조에서는 도매 단계가 생략(바이패스)되어 재고·비용·리드타임이 0으로 처리됩니다.', levers: '상단 [도매 생략] 토글로 복원 가능' },
+      RETAILER:    { role: '다크스토어·온라인 스토어 허브. 온라인 비중(90%)이 매우 높고 결품 시 즉시 타사로 이탈할 위험이 큽니다.', levers: 'POS 공유 · 결품 이탈률 · 안전재고' }
+    }
+  },
+  coldchain: {
+    examples: '마켓컬리(샛별배송) · 오아시스 · 신선 식자재 콜드체인',
+    summary: '유통기한이 짧고 온도 유지가 필수인 신선식품 공급망입니다. 리드타임은 1턴으로 매우 짧지만, 냉장 보관비와 품절 시 고객 이탈률(80%)이 높아 정교한 재고 회전이 핵심입니다.',
+    focusKpi: '소매 충족률 · 이탈 기회손실 · 냉장 보관비용',
+    nodeRoles: {
+      SUPPLIER:    { role: '산지·농가에서 수확한 원물을 저온 예냉해 신선 전처리 센터로 신속히 공급합니다.', levers: '계획 LT · 안전재고 · 원자재 교란' },
+      FACTORY:     { role: '원물 세척·광학 선별·소분 가공·온도 검사 후 아이스팩 보냉 포장을 완료합니다.', levers: '5공정 오픈 모드 · 불량률 · 특근' },
+      DISTRIBUTOR: { role: '초저온(-18°C)·냉장(+2°C) 에어커튼 허브. 높은 크로스도킹(65%)으로 보관 시간을 줄이고 즉시 출하합니다.', levers: '크로스도킹 비율 · 안전재고' },
+      WHOLESALER:  { role: '지역 냉장 거점으로서 새벽배송 권역별 물량을 빠르게 소분·적재합니다.', levers: '발주 주기(R) · 안전재고' },
+      RETAILER:    { role: '마트 냉장 쇼케이스 및 새벽배송 출고점. 품절 시 소비자가 즉시 이탈(80%)하므로 결품 방지가 최우선입니다.', levers: 'POS 공유 · 결품 이탈률 · 안전재고' }
+    }
+  },
+  b2b_mto: {
+    examples: 'TSMC · 삼성 파운드리 · 자동차 Tier-1 정밀부품 제조',
+    summary: '긴 리드타임과 큰 MOQ, 고가의 설비 공정이 특징인 B2B 정밀제조(MTO) 공급망입니다. 5공정 오픈 모드가 기본 활성화되어 있으며, 납기 지연(Backorder) 페널티가 매우 큽니다.',
+    focusKpi: '공장 유효 OEE · 5공정 병목 · 납기 지연(BO) 비용',
+    nodeRoles: {
+      SUPPLIER:    { role: '고순도 실리콘 웨이퍼 및 핵심 소재를 공급합니다. 리드타임(3턴)이 길고 MOQ(60)가 커 선제 발주가 필수입니다.', levers: 'MOQ · 계획 LT · 안전재고' },
+      FACTORY:     { role: '클린룸 팹(웨이퍼→노광→패키징→프로브→진공실링). 각 공정의 작업자·속도·고장/수리(MTTR)가 전체 출하량을 결정합니다.', levers: '5공정 개별 제어 · 로트 · 특근' },
+      DISTRIBUTOR: { role: '완성 칩·부품을 무진 버퍼에 보관하고 글로벌 계약 로트별로 분류해 출하합니다.', levers: '안전재고 · 계획 LT · 크로스도킹' },
+      WHOLESALER:  { role: 'B2B 총판·파트너사로서 최종 고객사의 계약 일정에 맞춰 키팅(Kitting) 및 납품을 조율합니다.', levers: '발주 주기(R) · 안전재고' },
+      RETAILER:    { role: '최종 B2B 고객사(완성차·세트사). 주문 취소(5%)보다 납기 지연 페널티가 훨씬 크게 작용합니다.', levers: '안전재고 · POS 공유(수요 예측 공유)' }
+    }
+  },
+  global_import: {
+    examples: '글로벌 패션·가구 리테일 · 해외 직수입 무역 유통',
+    summary: '해외 벤더에서 해상 운송·항만 통관을 거쳐 국내 리테일 매장까지 이어지는 장거리 수입 공급망입니다. 긴 해외·통관 리드타임(4+2턴)과 항만 교란 리스크에 대한 안전재고 전략이 핵심입니다.',
+    focusKpi: '실측 리드타임 · 통관 대기 적체 · 총 SCM 비용',
+    nodeRoles: {
+      SUPPLIER:    { role: '해외 제조 벤더. 해상 운송 리드타임(4턴)이 길고 대량 컨테이너 단위(MOQ 50)로 선적합니다.', levers: '통관 LT · 긴급 특송 · MOQ' },
+      FACTORY:     { role: '국내 보세·통관 검수센터. 컨테이너 하역 → X-Ray 통관 → 국문 라벨링 → 세관 검수 후 국내 반출합니다.', levers: '5공정 오픈 모드 · 로트 크기' },
+      DISTRIBUTOR: { role: '국내 중앙 보세 물류센터. 대량 수입 물량을 보관한 뒤 전국 권역 대리점으로 분배합니다.', levers: '안전재고 · 크로스도킹 · 계획 LT' },
+      WHOLESALER:  { role: '지역 총판·대리점. 지역별 매장 수요를 취합해 소분 배송합니다.', levers: '발주 주기(R) · 안전재고' },
+      RETAILER:    { role: '국내 리테일 플래그십 매장 및 온라인 스토어. 긴 조달 리드타임 때문에 수요 급증 시 빠른 대응이 어렵습니다.', levers: '안전재고 · POS 공유 · 결품 이탈률' }
+    }
+  }
+};
+
+export function getIndustryGuideData(modelId = DEFAULT_MODEL_ID) {
+  return INDUSTRY_GUIDE_DATA[modelId] || INDUSTRY_GUIDE_DATA[DEFAULT_MODEL_ID];
+}

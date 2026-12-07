@@ -18,6 +18,7 @@ import { redrawVisibleCharts } from './charts.js';
 import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
 import { bindDcZonePopover } from './dcZonePopover.js';
+import { initModelGuideModal } from './modelGuide.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -134,23 +135,29 @@ export function bindEvents(commitTurn) {
     });
   }
 
+  const requestModelSwitch = (nextId) => {
+    if (!nextId || nextId === simState.modelId) return;
+    simState.running = false;
+    if (simState.turn > 0 && modal) {
+      pendingModelId = nextId;
+      if (selModel) selModel.value = nextId;
+      const targetModel = getSupplyChainModel(nextId);
+      const desc = getEl('msm-desc');
+      if (desc) {
+        desc.textContent = `현재 TURN ${simState.turn} 시뮬레이션이 종료되고 [${targetModel.name}] 업종의 3D 공급망·내부 설비·파라미터로 초기화됩니다.`;
+      }
+      modal.classList.remove('hidden');
+      syncAllUI();
+      return;
+    }
+    commitModelSwitch(nextId, false);
+  };
+
+  initModelGuideModal(requestModelSwitch, focusInterior);
+
   if (selModel) {
     selModel.addEventListener('change', (e) => {
-      const nextId = e.target.value;
-      if (nextId === simState.modelId) return;
-      simState.running = false;
-      if (simState.turn > 0 && modal) {
-        pendingModelId = nextId;
-        const targetModel = getSupplyChainModel(nextId);
-        const desc = getEl('msm-desc');
-        if (desc) {
-          desc.textContent = `현재 TURN ${simState.turn} 시뮬레이션이 종료되고 [${targetModel.name}] 업종의 3D 공급망·내부 설비·파라미터로 초기화됩니다.`;
-        }
-        modal.classList.remove('hidden');
-        syncAllUI();
-        return;
-      }
-      commitModelSwitch(nextId, false);
+      requestModelSwitch(e.target.value);
     });
   }
   getEl('sel-scenario').addEventListener('change', (e) => {

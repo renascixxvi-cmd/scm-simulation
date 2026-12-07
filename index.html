@@ -39,6 +39,7 @@
         <option value="b2b_mto">B2B 정밀제조·MTO</option>
         <option value="global_import">글로벌 수입·리테일</option>
       </select>
+      <button id="btn-model-guide" class="btn" type="button" title="업종별 특징과 5단계 구성요소의 역할을 확인합니다">? 업종 가이드</button>
       <select id="sel-scenario" class="select-ctrl" title="수요 시나리오">
         <option value="stable">안정 수요</option>
         <option value="step">계단 급증</option>
@@ -167,6 +168,8 @@
             </div>
             <span id="insp-status" class="badge badge-ok">정상</span>
           </div>
+
+          <div id="insp-role-card" class="role-card"></div>
 
           <div style="display:flex; gap:6px;">
             <button id="btn-focus-interior" class="btn btn-primary" style="flex:1;">3D 내부 컷어웨이</button>
@@ -745,6 +748,21 @@
         <button id="msm-just-switch" class="btn" type="button">종료 후 전환</button>
         <button id="msm-cancel" class="btn" type="button">취소</button>
       </div>
+    </div>
+  </div>
+
+  <div id="model-guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mgm-heading">
+    <div class="modal-card modal-card-lg">
+      <div class="mgm-header">
+        <div>
+          <div id="mgm-heading" class="modal-title" style="margin-bottom:2px;">업종별 공급망 &amp; 구성요소 역할 가이드</div>
+          <div class="hint-note">각 업종의 실제 산업 사례와 5단계 요소별 역할을 비교하고 바로 전환할 수 있습니다.</div>
+        </div>
+        <button id="mgm-close" class="btn btn-sm" type="button">닫기</button>
+      </div>
+      <div id="mgm-tabs" class="mgm-tabs"></div>
+      <div id="mgm-body" class="mgm-body"></div>
+      <div id="mgm-footer" class="modal-actions mgm-footer"></div>
     </div>
   </div>
 

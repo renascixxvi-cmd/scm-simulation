@@ -11,6 +11,7 @@ import { redrawVisibleCharts } from './charts.js';
 import { registerProcessHandlers, ensureProcessEditors } from './processPanel.js';
 import { closeFactoryStagePopover, syncFactoryStagePopover } from './factoryStagePopover.js';
 import { closeDcZonePopover, syncDcZonePopover } from './dcZonePopover.js';
+import { syncInspectorRoleCard } from './modelGuide.js';
 
 function formatPipelineSummary(pipeKey) {
   const arr = simState.pipelines[pipeKey];
@@ -442,8 +443,9 @@ function syncModelChrome() {
   // Update inspector selected node title & overview matrix node names
   const activeMeta = getNodeDisplayMeta(simState.selectedNodeId, simState.modelId);
   if (activeMeta) {
-    setText('insp-node-name', activeMeta.name);
+    setText('insp-title', activeMeta.name);
   }
+  syncInspectorRoleCard();
   NODE_IDS.forEach((id) => {
     const row = uiCache.overviewRows && uiCache.overviewRows[id];
     if (!row) return;
