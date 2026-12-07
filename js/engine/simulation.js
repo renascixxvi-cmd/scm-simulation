@@ -27,9 +27,10 @@ import {
   HISTORY_LIMIT
 } from '../config.js';
 import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed, normalizeDemandCv } from './demand.js';
-import { mulberry32 } from './rng.js';
+import { mulberry32, deriveProcessSeed } from './rng.js';
 import { computeOrderUpTo, roundUpToMoq, splitRetailShortage } from './policies.js';
 import { updateFactoryOee, lostSalesCost, addInventoryCosts, getNodeBullwhip } from './kpi.js';
+import { refreshOpenProcessMetrics, resetProcessRuntime, runOpenFactoryLine } from './process.js';
 
 function emptyNodeMap(makeValue) {
   const map = {};
@@ -80,7 +81,7 @@ export const simState = {
   pipelines: createEmptyPipelines(),
   rawMetrics: { ...INITIAL_RAW_METRICS },
   supMetrics: { ...INITIAL_SUP_METRICS },
-  facMetrics: { ...INITIAL_FAC_METRICS },
+  facMetrics: { ...INITIAL_FAC_METRICS, processOpen: false, processCostAcc: 0, lastDefects: 0, defectAcc: 0 },
   dcMetrics: { ...INITIAL_DC_METRICS },
   whMetrics: { ...INITIAL_WH_METRICS },
   retMetrics: { ...INITIAL_RET_METRICS },
@@ -92,6 +93,12 @@ export const simState = {
 
 export function recalcFactoryOEE() {
   updateFactoryOee(simState.facMetrics);
+}
+
+// 로트·특근·가동률 슬라이더. 오픈 모드면 공정 능력과 OEE를 바로 다시 계산합니다.
+export function syncFactoryDerived() {
+  if (simState.facMetrics.processOpen) refreshOpenProcessMetrics(simState.facMetrics);
+  else updateFactoryOee(simState.facMetrics);
 }
 
 export function getPipeSum(pipeKey) {
@@ -216,6 +223,9 @@ export function initSim(preserveSettings = true) {
   simState.facMetrics.starvationLast = 0;
   simState.facMetrics.starvationAcc = 0;
   recalcFactoryOEE();
+  // 공정 파라미터(시간·속도·인원·고장·불량)와 오픈 여부는 레버처럼 유지합니다.
+  // 런타임(재공 버퍼, 고장 카운터, 공정 비용)만 되돌립니다. 꺼져 있으면 생산식은 그대로입니다.
+  resetProcessRuntime(simState.facMetrics);
 
   simState.dcMetrics.lastCrossDocked = RESET.dcLastCrossDocked;
   simState.dcMetrics.effectiveBuffer = Math.round(
@@ -238,6 +248,8 @@ export function initSim(preserveSettings = true) {
   simState.demandCV = normalizeDemandCv(simState.demandCV);
   if (simState.demandDist !== 'poisson') simState.demandDist = 'normal';
   simState.rng = mulberry32(simState.seed);
+  // 수요 수열과 분리된 공정 난수. 모드가 꺼져 있으면 이 스트림은 소비하지 않습니다.
+  simState.processRng = mulberry32(deriveProcessSeed(simState.seed));
   simState.demandStats = { n: 0, sum: 0, sumSq: 0 };
 }
 
@@ -250,7 +262,8 @@ export function advanceTurn() {
   const wh = simState.nodes.WHOLESALER;
   const ret = simState.nodes.RETAILER;
 
-  recalcFactoryOEE();
+  if (simState.facMetrics.processOpen) refreshOpenProcessMetrics(simState.facMetrics);
+  else recalcFactoryOEE();
 
   // 1. 도착 예정 턴이 된 화물 입고
   const supArr = receiveDuePackets('RAW_IN', t, sup);
@@ -390,20 +403,36 @@ export function advanceTurn() {
   if (prodReq > 0 && fm.lotSize > FACTORY.lotRoundAbove) {
     prodReq = Math.ceil(prodReq / fm.lotSize) * fm.lotSize;
   }
-  const capaBound = Math.min(prodReq, fm.effCapa);
-  const actualProd = Math.min(capaBound, fm.rmStock);
-  const starvation = Math.max(0, capaBound - fm.rmStock);
-  fm.rmStock -= actualProd;
-  fm.lastProd = actualProd;
-  fm.starvationLast = starvation;
-  fm.starvationAcc += starvation;
-  fac.oh += actualProd;
+  // 공정 오픈 모드가 꺼져 있으면 아래 블랙박스 식을 그대로 씁니다.
+  // 켜져 있으면 포장 양품만 완제품이 되고, 수요 난수는 소비하지 않습니다.
+  let actualProd;
+  if (fm.processOpen) {
+    if (typeof simState.processRng !== 'function') {
+      simState.processRng = mulberry32(deriveProcessSeed(simState.seed));
+    }
+    const lineCost = runOpenFactoryLine(fm, prodReq, simState.processRng);
+    actualProd = fm.lastProd;
+    fac.oh += actualProd;
+    if (lineCost > 0) {
+      fm.processCostAcc += lineCost;
+      fac.costAcc += lineCost;
+    }
+  } else {
+    const capaBound = Math.min(prodReq, fm.effCapa);
+    actualProd = Math.min(capaBound, fm.rmStock);
+    const starvation = Math.max(0, capaBound - fm.rmStock);
+    fm.rmStock -= actualProd;
+    fm.lastProd = actualProd;
+    fm.starvationLast = starvation;
+    fm.starvationAcc += starvation;
+    fac.oh += actualProd;
 
-  const wipDrain = fm.overtime ? FACTORY.wipDrainOvertime : FACTORY.wipDrainNormal;
-  fm.wip = Math.max(
-    FACTORY.minWip,
-    Math.round(fm.wip * (1 - wipDrain) + actualProd * FACTORY.wipFromProd + fm.setupLossPct * FACTORY.wipFromSetup)
-  );
+    const wipDrain = fm.overtime ? FACTORY.wipDrainOvertime : FACTORY.wipDrainNormal;
+    fm.wip = Math.max(
+      FACTORY.minWip,
+      Math.round(fm.wip * (1 - wipDrain) + actualProd * FACTORY.wipFromProd + fm.setupLossPct * FACTORY.wipFromSetup)
+    );
+  }
 
   const facNeed = dcOrder + fac.backlog;
   const facShip = Math.min(fac.oh, facNeed);

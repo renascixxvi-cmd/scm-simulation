@@ -2,11 +2,13 @@
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
 import { NODE_IDS, NODE_META } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, recalcFactoryOEE } from '../engine/simulation.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
+import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
 import { redrawVisibleCharts } from './charts.js';
+import { registerProcessHandlers, ensureProcessEditors } from './processPanel.js';
 
 function formatPipelineSummary(pipeKey) {
   const arr = simState.pipelines[pipeKey];
@@ -208,15 +210,17 @@ function renderFocusedInteriorCard() {
                 <input id="int-chk-ot" type="checkbox" ${fm.overtime ? 'checked' : ''} />
                 <span class="switch"></span>
               </label>
+              <div id="int-process-root"></div>
             `;
       delete uiCache.el['int-sld-lot']; delete uiCache.el['int-val-lot']; delete uiCache.text['int-val-lot']; delete uiCache.el['int-chk-ot'];
       getEl('int-sld-lot').addEventListener('input', (e) => {
         simState.facMetrics.lotSize = Number(e.target.value);
-        recalcFactoryOEE(); syncAllUI();
+        syncFactoryDerived();
+        syncAllUI();
       });
       getEl('int-chk-ot').addEventListener('change', (e) => {
         simState.facMetrics.overtime = e.target.checked;
-        recalcFactoryOEE();
+        syncFactoryDerived();
         if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
         syncAllUI();
       });
@@ -391,6 +395,12 @@ function formatDemandCard() {
   return { setting, real };
 }
 
+export function applyProcessOpen(open) {
+  setProcessOpen(simState.facMetrics, open);
+  if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+  syncAllUI();
+}
+
 export function syncAllUI() {
   // 1. Always sync Top Header (always visible)
   setText('hdr-turn', `TURN ${simState.turn}`);
@@ -410,9 +420,17 @@ export function syncAllUI() {
   } else {
     syncControlTowerUI(fillRate, supBwe);
   }
+  ensureProcessEditors();
 }
 
 function sync3DInspectorUI(fillRate, supBwe) {
+  const card = getEl('interior-card');
+  if (card) {
+    card.classList.toggle(
+      'is-process',
+      simState.focusedInteriorId === 'FACTORY' && Boolean(simState.facMetrics.processOpen)
+    );
+  }
   setText('hud-cost', `$${Math.round(simState.totalCost).toLocaleString()}`);
   setText('hud-fill', `${fillRate}%`);
   setText('hud-bwe', formatBullwhip(supBwe));
@@ -453,8 +471,13 @@ function sync3DInspectorUI(fillRate, supBwe) {
   if (sel.id === 'SUPPLIER') {
     syncSlider('insp-sld-moq', 'insp-val-moq', simState.supMetrics.moq);
   } else if (sel.id === 'FACTORY') {
-    syncSlider('insp-sld-lot', 'insp-val-lot', simState.facMetrics.lotSize);
-    setChecked('insp-chk-overtime', simState.facMetrics.overtime);
+    const fm = simState.facMetrics;
+    syncSlider('insp-sld-lot', 'insp-val-lot', fm.lotSize);
+    setChecked('insp-chk-overtime', fm.overtime);
+    setChecked('insp-chk-process', Boolean(fm.processOpen));
+    setText('insp-process-note', fm.processOpen
+      ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · 재공 ${fm.wip} EA`
+      : '끄면 기존 단일 공정과 같습니다. 켜면 투입→가공→조립→검사→포장 라인이 생산을 가릅니다.');
   } else if (sel.id === 'DISTRIBUTOR') {
     syncSlider('insp-sld-cd', 'insp-val-cd', simState.dcMetrics.crossDockRate);
   } else if (sel.id === 'WHOLESALER') {
@@ -561,17 +584,25 @@ function syncControlTowerUI(fillRate, supBwe) {
     setText('ct-fac-rmfg', `${fm.rmStock} / ${fac.oh} EA`);
     setText('ct-fac-wip', `${fm.wip} EA`);
     setText('ct-fac-otcost', `$${Math.round(fm.overtimeCostAcc).toLocaleString()}`);
+    setText('ct-fac-bottleneck', fm.processOpen
+      ? `${bottleneckLabel(fm)} · $${Math.round(fm.processCostAcc || 0).toLocaleString()}`
+      : '닫힘');
     syncSlider('ct-fac-sld-lot', 'ct-fac-val-lot', fm.lotSize);
     setChecked('ct-fac-chk-ot', fm.overtime);
     syncSlider('ct-fac-sld-a', 'ct-fac-val-a', fm.baseA);
     syncSlider('ct-fac-sld-p', 'ct-fac-val-p', fm.baseP);
     syncSlider('ct-fac-sld-q', 'ct-fac-val-q', fm.baseQ);
+    ['ct-fac-sld-a', 'ct-fac-sld-p', 'ct-fac-sld-q'].forEach((id) => {
+      const el = getEl(id);
+      if (el) el.disabled = Boolean(fm.processOpen);
+    });
     syncSlider('ct-fac-sld-lt', 'ct-fac-val-lt', fac.plannedLT);
     syncSlider('ct-fac-sld-ss', 'ct-fac-val-ss', fac.safetyStock);
     syncSlider('ct-fac-sld-batch', 'ct-fac-val-batch', fac.batchSize);
     setChecked('ct-fac-chk-oo', fac.trackOO);
-    setText('ct-fac-pipe',
-      `Station B 셋업 손실: -${fm.setupLossPct}%p (유효 A: ${fm.effA}%)  |  출고 파이프라인: ${formatPipelineSummary('FAC_TO_DC')}`);
+    setText('ct-fac-pipe', fm.processOpen
+      ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 재공체류 ${fm.wipTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · OEE ${fm.oee}% (A ${fm.effA} / P ${fm.openPerformance} / Q ${fm.openQuality}) · 직전 불량 ${fm.lastDefects || 0} EA · 셋업 -${fm.setupLossPct}%p  |  출고: ${formatPipelineSummary('FAC_TO_DC')}`
+      : `Station B 셋업 손실: -${fm.setupLossPct}%p (유효 A: ${fm.effA}%)  |  출고 파이프라인: ${formatPipelineSummary('FAC_TO_DC')}`);
 
   } else if (sub === 'DISTRIBUTOR') {
     const dc = simState.nodes.DISTRIBUTOR;
@@ -632,3 +663,17 @@ window.__openCtDetail = (id) => {
   setMainTab('CT');
 };
 window.__focus3D = (id) => focusInterior(id);
+
+registerProcessHandlers({
+  onToggle(open) {
+    applyProcessOpen(open);
+    showToast(open
+      ? '공정 오픈 모드: 투입 → 가공 → 조립 → 검사 → 포장'
+      : '공정 오픈 모드를 껐습니다. 다음 턴부터 기존 생산식입니다.');
+  },
+  onEdit() {
+    if (simState.facMetrics.processOpen) refreshOpenProcessMetrics(simState.facMetrics);
+    if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+    syncAllUI();
+  }
+});
