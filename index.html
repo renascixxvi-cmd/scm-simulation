@@ -91,6 +91,11 @@
             <span>상류 BWE <strong id="hud-bwe">—</strong></span>
           </div>
           <button id="btn-cam-reset" class="btn">전체 조망</button>
+          <div id="cam-presets" class="seg-group hidden">
+            <button class="seg-btn active" data-cam-preset="iso" type="button">아이소메트릭</button>
+            <button class="seg-btn" data-cam-preset="top" type="button">평면도</button>
+            <button class="seg-btn" data-cam-preset="closeup" type="button">라인 클로즈업</button>
+          </div>
           <button id="btn-exit-interior" class="btn btn-primary hidden">외부 뷰 복귀</button>
         </div>
 
@@ -102,6 +107,19 @@
           </div>
           <div id="int-card-kpis" class="interior-kpi-grid tabular"></div>
           <div id="int-card-ctrls" class="slider-group"></div>
+        </div>
+
+        <!-- Factory Stage 3D Quick Control Popover -->
+        <div id="fac-stage-pop" class="fac-stage-pop hidden">
+          <div class="interior-card-head">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="fac-pop-title" class="interior-card-title">공정 제어</span>
+              <span id="fac-pop-badge" class="fac-pop-badge">정상 가동</span>
+            </div>
+            <button id="fac-pop-close" class="btn btn-sm" type="button">닫기</button>
+          </div>
+          <div id="fac-pop-kpis" class="interior-kpi-grid tabular"></div>
+          <div id="fac-pop-ctrls" class="slider-group"></div>
         </div>
       </div>
 

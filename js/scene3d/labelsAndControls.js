@@ -51,17 +51,27 @@ export const labelAndControlMethods = {
             };
 
             this.stationLabelRefs[id] = [];
-            Object.entries(this.stationAnchors[id] || {}).forEach(([, st]) => {
+            Object.entries(this.stationAnchors[id] || {}).forEach(([stKey, st]) => {
               const sEl = document.createElement('div');
-              sEl.className = 'st-label';
+              sEl.className = id === 'FACTORY' ? 'st-label is-interactive' : 'st-label';
               sEl.textContent = st.label;
               sEl.style.left = '0px';
               sEl.style.top = '0px';
               sEl.style.willChange = 'transform';
               sEl.style.display = 'none';
+              if (id === 'FACTORY') {
+                sEl.title = '클릭하여 이 공정의 작업자·속도·가공시간을 바로 제어합니다';
+                sEl.addEventListener('click', (e) => {
+                  e.stopPropagation();
+                  if (typeof this._selectFactoryStage === 'function') {
+                    this._selectFactoryStage(stKey);
+                  }
+                });
+              }
               layer.appendChild(sEl);
               this.stationLabelRefs[id].push({
                 el: sEl,
+                stageKey: stKey,
                 baseLabel: st.label,
                 worldPos: new THREE.Vector3(
                   st.pos.x + NODE_META[id].pos.x,
@@ -252,6 +262,23 @@ export const labelAndControlMethods = {
           this.targetOrbit.phi = Math.PI * 0.28;
   },
 
+  setInteriorCameraPreset(preset) {
+          if (!simState.focusedInteriorId) return;
+          if (preset === 'top') {
+            this.targetOrbit.theta = 0.001;
+            this.targetOrbit.phi = 0.28;
+            this.targetOrbit.zoom = 3.05;
+          } else if (preset === 'closeup') {
+            this.targetOrbit.theta = Math.PI * 0.14;
+            this.targetOrbit.phi = 0.92;
+            this.targetOrbit.zoom = 3.55;
+          } else {
+            this.targetOrbit.theta = Math.PI * 0.24;
+            this.targetOrbit.phi = Math.PI * 0.28;
+            this.targetOrbit.zoom = 2.85;
+          }
+  },
+
   bindPointerControls() {
           let dragging = false, startX = 0, startY = 0, moved = false;
 
@@ -262,6 +289,18 @@ export const labelAndControlMethods = {
             this.raycaster.setFromCamera(this.pointer, this.camera);
             const hits = this.raycaster.intersectObjects(this.hitTargets, false);
             return hits.length > 0 ? hits[0].object.userData.nodeId : null;
+          };
+
+          const pickFactoryStage = (e) => {
+            if (simState.focusedInteriorId !== 'FACTORY' || !this.facMachineHits || !this.facMachineHits.length) {
+              return null;
+            }
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.pointer, this.camera);
+            const hits = this.raycaster.intersectObjects(this.facMachineHits, false);
+            return hits.length > 0 ? hits[0].object.userData.facStageId : null;
           };
 
           this.canvas.addEventListener('pointerdown', (e) => {
@@ -282,6 +321,9 @@ export const labelAndControlMethods = {
                 this.hoveredNodeId = hitId;
                 this.canvas.style.cursor = hitId ? 'pointer' : 'grab';
               }
+            } else if (simState.focusedInteriorId === 'FACTORY' && e.target === this.canvas) {
+              const stageId = pickFactoryStage(e);
+              this.canvas.style.cursor = stageId ? 'pointer' : 'grab';
             }
           });
           window.addEventListener('pointerup', () => { dragging = false; });
@@ -292,6 +334,13 @@ export const labelAndControlMethods = {
 
           this.canvas.addEventListener('click', (e) => {
             if (moved) return;
+            if (simState.focusedInteriorId === 'FACTORY') {
+              const stageId = pickFactoryStage(e);
+              if (stageId && typeof this._selectFactoryStage === 'function') {
+                this._selectFactoryStage(stageId);
+              }
+              return;
+            }
             const id = pickNode(e);
             if (id) this._selectNode(id);
           });
@@ -374,11 +423,12 @@ export const labelAndControlMethods = {
                   const stage = (fm.stages || [])[i];
                   let text = stRef.baseLabel || '';
                   if (fm.processOpen && stage) {
-                    const flag = stage.downThisTurn
-                      ? '고장'
-                      : (fm.openBottleneckId === stage.id ? '병목' : '가동');
-                    const wipBit = stage.id === 'INPUT' ? '' : ` ${stage.wip}`;
-                    text = `${stage.name}${wipBit} ${flag}`;
+                    const utilPct = Math.round((stage.lastUtil || 0) * 100);
+                    const statusBit = stage.downThisTurn
+                      ? `고장(${stage.downRemaining}T)`
+                      : (fm.openBottleneckId === stage.id ? `병목 ${utilPct}%` : `${utilPct}%`);
+                    const wipBit = stage.id === 'INPUT' ? '' : ` · WIP ${stage.wip}`;
+                    text = `${stRef.baseLabel} · ${statusBit}${wipBit}`;
                   }
                   if (stRef.el.textContent !== text) stRef.el.textContent = text;
                   stRef.el.classList.toggle('is-down', Boolean(fm.processOpen && stage && stage.downThisTurn));

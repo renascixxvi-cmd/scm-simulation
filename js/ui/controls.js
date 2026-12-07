@@ -15,6 +15,7 @@ import {
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
 import { initSnapshotControls } from './snapshots.js';
+import { bindFactoryStagePopover } from './factoryStagePopover.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -45,6 +46,16 @@ export function bindEvents(commitTurn) {
   getEl('tab-ct').addEventListener('click', () => setMainTab('CT'));
   uiCache.ctTabEls.forEach((b) => b.addEventListener('click', () => setCtSubTab(b.dataset.ct)));
   initSnapshotControls();
+  bindFactoryStagePopover(syncAllUI);
+  const camPresetBtns = Array.from(document.querySelectorAll('[data-cam-preset]'));
+  camPresetBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      camPresetBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      if (sceneRef.current && typeof sceneRef.current.setInteriorCameraPreset === 'function') {
+        sceneRef.current.setInteriorCameraPreset(btn.dataset.camPreset);
+      }
+    });
+  });
 
   getEl('mode-obs').addEventListener('click', () => {
     simState.mode = 'OBSERVE';

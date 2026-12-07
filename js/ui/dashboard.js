@@ -9,6 +9,7 @@ import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
 import { redrawVisibleCharts } from './charts.js';
 import { registerProcessHandlers, ensureProcessEditors } from './processPanel.js';
+import { closeFactoryStagePopover, syncFactoryStagePopover } from './factoryStagePopover.js';
 
 function formatPipelineSummary(pipeKey) {
   const arr = simState.pipelines[pipeKey];
@@ -33,6 +34,14 @@ export function focusInterior(id) {
   setMainTab('3D');
   getEl('btn-exit-interior').classList.remove('hidden');
   getEl('interior-card').classList.remove('hidden');
+  const camPresets = getEl('cam-presets');
+  if (camPresets) {
+    camPresets.classList.remove('hidden');
+    camPresets.querySelectorAll('[data-cam-preset]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.camPreset === 'iso');
+    });
+  }
+  closeFactoryStagePopover();
   if (sceneRef.current) {
     sceneRef.current.focusNode(id);
     sceneRef.current.applyCutawayVisibility();
@@ -44,6 +53,9 @@ export function exitInterior() {
   simState.focusedInteriorId = null;
   getEl('btn-exit-interior').classList.add('hidden');
   getEl('interior-card').classList.add('hidden');
+  const camPresets = getEl('cam-presets');
+  if (camPresets) camPresets.classList.add('hidden');
+  closeFactoryStagePopover();
   if (sceneRef.current) {
     sceneRef.current.resetCamera();
     sceneRef.current.applyCutawayVisibility();
@@ -421,6 +433,7 @@ export function syncAllUI() {
     syncControlTowerUI(fillRate, supBwe);
   }
   ensureProcessEditors();
+  syncFactoryStagePopover();
 }
 
 function sync3DInspectorUI(fillRate, supBwe) {
