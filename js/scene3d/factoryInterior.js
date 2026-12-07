@@ -3,6 +3,7 @@
 // 불량 리젝트 분기, 3색 안돈 타워램프, 공정별 WIP 버퍼 및 동적 작업자를 담당합니다.
 
 import { getIndustryFactoryTheme } from '../config.js';
+import { buildIndustryMachineSets, animateIndustryMachineSet } from './factoryIndustryMachines.js';
 
 const THREE = globalThis.THREE;
 
@@ -279,6 +280,13 @@ export const factoryInteriorMethods = {
     };
 
     // 3. Build 5 Distinct Smart Factory Machines + Andon Towers + Zone Glows
+    this.facTraditionalMachines = new THREE.Group();
+    g.add(this.facTraditionalMachines);
+    const tm = this.facTraditionalMachines;
+    const indBuilt = buildIndustryMachineSets(g, (mesh, op) => this.addEdges(mesh, op));
+    this.facMachineSets = { traditional: this.facTraditionalMachines, ...indBuilt.sets };
+    this.facIndustryAnimRefs = indBuilt.animRefs;
+
     STAGE_IDS.forEach((stageId, idx) => {
       const sx = STAGE_XS[idx];
       const accent = STAGE_COLORS[idx];
@@ -326,7 +334,7 @@ export const factoryInteriorMethods = {
           new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.35 })
         );
         tray.position.set(sx, 0.65, -0.35);
-        g.add(hopper, rim, col, tray);
+        tm.add(hopper, rim, col, tray);
         this.anim.facFeederLift = tray;
       } else if (stageId === 'MACHINE') {
         // 02 MACHINE: CNC / Hydraulic Press Enclosure + Reciprocating Press Head
@@ -355,7 +363,7 @@ export const factoryInteriorMethods = {
         const spark = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), sparkMat);
         spark.position.set(sx, 0.76, 0.22);
 
-        g.add(body, win, gantry, pressHead, spark);
+        tm.add(body, win, gantry, pressHead, spark);
         this.anim.facPressHead = pressHead;
         this.anim.facPressSpark = { mesh: spark, mat: sparkMat };
       } else if (stageId === 'ASSEMBLY') {
@@ -398,7 +406,7 @@ export const factoryInteriorMethods = {
         shoulder.add(elbow);
         turret.add(shoulder);
 
-        g.add(basePedestal, jigTable, turret);
+        tm.add(basePedestal, jigTable, turret);
         this.anim.facAssemblyRobot = { turret, shoulder, elbow };
         this.anim.facRobotArms.push(shoulder);
       } else if (stageId === 'INSPECT') {
@@ -444,7 +452,8 @@ export const factoryInteriorMethods = {
         );
         rejItem.visible = false;
 
-        g.add(pillarL, pillarR, archTop, qaCabinet, beam, chute, rejItem);
+        tm.add(pillarL, pillarR, archTop, qaCabinet, beam, chute);
+        g.add(rejItem);
         this.anim.facQaBeam = { mesh: beam, mat: beamMat };
         this.anim.facRejectItem = rejItem;
       } else if (stageId === 'PACK') {
@@ -468,7 +477,7 @@ export const factoryInteriorMethods = {
         // Finished goods pallet base at output
         const pallet = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.10, 0.86), this.mats.kraft);
         pallet.position.set(sx + 0.15, 0.29, 1.38);
-        g.add(tunnel, dispenser, roller, pallet);
+        tm.add(tunnel, dispenser, roller, pallet);
         this.anim.facPackRoller = roller;
       }
 
@@ -544,17 +553,22 @@ export const factoryInteriorMethods = {
     g.add(this.anim.facWipGroup, this.anim.facRejectGroup);
 
     this.stationAnchors.FACTORY = {
-      INPUT:    { label: '01 투입', pos: new THREE.Vector3(-2.4, 1.95, -1.12) },
-      MACHINE:  { label: '02 가공', pos: new THREE.Vector3(-1.2, 2.10, -1.12) },
-      ASSEMBLY: { label: '03 조립', pos: new THREE.Vector3( 0.0, 2.00, -1.12) },
-      INSPECT:  { label: '04 검사', pos: new THREE.Vector3( 1.2, 2.00, -0.20) },
-      PACK:     { label: '05 포장', pos: new THREE.Vector3( 2.4, 2.00, -0.20) }
+      INPUT:    { label: '01 투입', pos: new THREE.Vector3(-2.4, 2.05, -1.55) },
+      MACHINE:  { label: '02 가공', pos: new THREE.Vector3(-1.2, 2.15, -0.72) },
+      ASSEMBLY: { label: '03 조립', pos: new THREE.Vector3( 0.0, 2.05, -1.55) },
+      INSPECT:  { label: '04 검사', pos: new THREE.Vector3( 1.2, 2.15, -0.72) },
+      PACK:     { label: '05 포장', pos: new THREE.Vector3( 2.4, 2.05, -1.55) }
     };
   },
 
   syncFactoryIndustryTheme(modelId) {
     const id = modelId || 'traditional';
     const theme = getIndustryFactoryTheme(id);
+    if (this.facMachineSets) {
+      Object.entries(this.facMachineSets).forEach(([key, grp]) => {
+        grp.visible = key === id;
+      });
+    }
     if (this.facFloorMat && this.facFloorTextures) {
       if (!this.facFloorTextures[id]) {
         this.facFloorTextures[id] = makeFactoryFloorTexture(id);
@@ -657,7 +671,7 @@ export const factoryInteriorMethods = {
       }
     });
 
-    // 2. Machine-specific mechanical animations
+    // 2. Machine-specific mechanical animations (per active industry model)
     const stageSpeed = (idx) => {
       if (!stages) return animRate;
       const st = stages[idx];
@@ -665,29 +679,39 @@ export const factoryInteriorMethods = {
       return animRate * Math.max(0.4, st.speed || 1);
     };
 
-    // 01 INPUT: feeder lift
-    if (this.anim.facFeederLift) {
-      const s0 = stageSpeed(0);
-      this.anim.facFeederLift.position.y = 0.56 + Math.sin(timeSec * 2.8 * s0) * 0.16;
-    }
-
-    // 02 MACHINE: hydraulic press stamping + work spark
-    if (this.anim.facPressHead) {
-      const s1 = stageSpeed(1);
-      const stamp = Math.pow(0.5 + 0.5 * Math.sin(timeSec * 5.2 * s1), 3);
-      this.anim.facPressHead.position.y = 1.12 - stamp * 0.28;
-      if (this.anim.facPressSpark) {
-        this.anim.facPressSpark.mat.opacity = (s1 > 0 && stamp > 0.85) ? 0.85 : 0.0;
+    const activeModel = simState.modelId || 'traditional';
+    if (activeModel !== 'traditional' && this.facIndustryAnimRefs) {
+      animateIndustryMachineSet(activeModel, this.facIndustryAnimRefs, timeSec, dt, stageSpeed);
+    } else {
+      // 01 INPUT: feeder lift
+      if (this.anim.facFeederLift) {
+        const s0 = stageSpeed(0);
+        this.anim.facFeederLift.position.y = 0.56 + Math.sin(timeSec * 2.8 * s0) * 0.16;
       }
-    }
 
-    // 03 ASSEMBLY: 2-joint robotic arm pick & place
-    if (this.anim.facAssemblyRobot) {
-      const s2 = stageSpeed(2);
-      const r = this.anim.facAssemblyRobot;
-      r.turret.rotation.y = Math.sin(timeSec * 2.2 * s2) * 0.42;
-      r.shoulder.rotation.x = 0.22 + Math.sin(timeSec * 4.4 * s2) * 0.24;
-      r.elbow.rotation.x = 0.35 - Math.sin(timeSec * 4.4 * s2) * 0.22;
+      // 02 MACHINE: hydraulic press stamping + work spark
+      if (this.anim.facPressHead) {
+        const s1 = stageSpeed(1);
+        const stamp = Math.pow(0.5 + 0.5 * Math.sin(timeSec * 5.2 * s1), 3);
+        this.anim.facPressHead.position.y = 1.12 - stamp * 0.28;
+        if (this.anim.facPressSpark) {
+          this.anim.facPressSpark.mat.opacity = (s1 > 0 && stamp > 0.85) ? 0.85 : 0.0;
+        }
+      }
+
+      // 03 ASSEMBLY: 2-joint robotic arm pick & place
+      if (this.anim.facAssemblyRobot) {
+        const s2 = stageSpeed(2);
+        const r = this.anim.facAssemblyRobot;
+        r.turret.rotation.y = Math.sin(timeSec * 2.2 * s2) * 0.42;
+        r.shoulder.rotation.x = 0.22 + Math.sin(timeSec * 4.4 * s2) * 0.24;
+        r.elbow.rotation.x = 0.35 - Math.sin(timeSec * 4.4 * s2) * 0.22;
+      }
+
+      // 05 PACK: tape roller spin
+      if (this.anim.facPackRoller) {
+        this.anim.facPackRoller.rotation.z -= dt * 4.5 * stageSpeed(4);
+      }
     }
 
     // 04 INSPECT: QA laser scan beam & animated defect rejection down chute
@@ -698,7 +722,7 @@ export const factoryInteriorMethods = {
     const rejCycle = (timeSec * 0.55 * Math.max(0.3, stageSpeed(3))) % 1;
     const ejectingNow = hasDefects && stageSpeed(3) > 0 && rejCycle < 0.48;
 
-    if (this.anim.facQaBeam) {
+    if (this.anim.facQaBeam && activeModel === 'traditional') {
       this.anim.facQaBeam.mat.color.setHex(ejectingNow ? 0xef4444 : 0x10b981);
       this.anim.facQaBeam.mat.opacity = stageSpeed(3) > 0 ? (0.28 + 0.22 * Math.sin(timeSec * 12)) : 0.08;
     }
@@ -708,11 +732,6 @@ export const factoryInteriorMethods = {
         const p = rejCycle / 0.48;
         this.anim.facRejectItem.position.set(STAGE_XS[3], 0.62 - p * 0.24, 0.36 + p * 1.05);
       }
-    }
-
-    // 05 PACK: tape roller spin
-    if (this.anim.facPackRoller) {
-      this.anim.facPackRoller.rotation.z -= dt * 4.5 * stageSpeed(4);
     }
 
     // 3. Per-stage Andon 3-color towers, floor glow & worker motion
