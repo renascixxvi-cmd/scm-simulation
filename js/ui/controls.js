@@ -19,6 +19,7 @@ import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
 import { bindDcZonePopover } from './dcZonePopover.js';
 import { initModelGuideModal } from './modelGuide.js';
+import { setSoundEnabled, playClick } from './soundFx.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -75,10 +76,14 @@ export function bindEvents(commitTurn) {
   });
 
   getEl('btn-play').addEventListener('click', () => {
+    playClick();
     simState.running = !simState.running;
     syncAllUI();
   });
-  getEl('btn-step').addEventListener('click', () => commitTurn());
+  getEl('btn-step').addEventListener('click', () => {
+    playClick();
+    commitTurn();
+  });
   getEl('btn-reset').addEventListener('click', () => {
     applyDemandDraft();
     initSim(true);
@@ -212,6 +217,30 @@ export function bindEvents(commitTurn) {
     syncAllUI();
     showToast(e.target.checked ? '원자재 공급 교란 발생 (LT+2 · 출고제한)' : '원자재 공급 교란 해제');
   });
+  const chkAutoCycle = getEl('chk-auto-cycle');
+  if (chkAutoCycle) {
+    chkAutoCycle.addEventListener('change', (e) => {
+      if (sceneRef.current && typeof sceneRef.current.setAutoTimeCycle === 'function') {
+        sceneRef.current.setAutoTimeCycle(e.target.checked);
+      }
+      showToast(e.target.checked ? '자동 주야간(아침·낮·노을·밤) 사이클 ON' : '자동 주야간 사이클 OFF');
+    });
+  }
+  const chkSound = getEl('chk-sound');
+  if (chkSound) {
+    chkSound.addEventListener('change', (e) => {
+      setSoundEnabled(e.target.checked);
+      showToast(e.target.checked ? '시뮬레이션 효과음 ON' : '시뮬레이션 효과음 OFF');
+    });
+  }
+  const btnStopFollow = getEl('btn-stop-follow');
+  if (btnStopFollow) {
+    btnStopFollow.addEventListener('click', () => {
+      if (sceneRef.current && typeof sceneRef.current.stopFollowCam === 'function') {
+        sceneRef.current.stopFollowCam();
+      }
+    });
+  }
   getEl('chk-night').addEventListener('change', (e) => {
     simState.nightMode = e.target.checked;
     if (sceneRef.current) sceneRef.current.setNightMode(simState.nightMode);

@@ -12,6 +12,7 @@ import { factoryInteriorMethods } from './factoryInterior.js';
 import { dcInteriorMethods } from './dcInterior.js';
 import { nodeIndustryInteriorMethods } from './nodeIndustryInteriors.js';
 import { modelTheme3dMethods } from './modelTheme3d.js';
+import { simsEffectMethods } from './simsEffects.js';
 import { labelAndControlMethods } from './labelsAndControls.js';
 
 const THREE = globalThis.THREE;
@@ -35,6 +36,8 @@ export class SupplyChain3D {
           this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
           this.renderer.shadowMap.enabled = true;
           this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          this.renderer.toneMappingExposure = 1.06;
 
           this.frustumBase = 52;
           this.viewW = canvas.clientWidth || window.innerWidth;
@@ -161,6 +164,7 @@ export class SupplyChain3D {
           this.buildOnlineConsumerHub();
           this.buildModelThemes();
           this.buildAllNodeIndustryInteriors();
+          this.buildSimsEffects();
           this.initLabels();
           this.bindPointerControls();
           this.handleResize();
@@ -352,10 +356,15 @@ export class SupplyChain3D {
           this.applyModelTheme3D(state);
           this.syncDcVisualState(state);
           this.syncAllNodeIndustryInteriors(state);
+          this.syncBuildingUpgrades(state);
+          this.emitTurnEventPopups(state);
           this.syncDynamicInteriorStocks(state);
         }
 
         render(timeSec, dt) {
+          if (typeof this.updateFreeCamera === 'function') {
+            this.updateFreeCamera(dt);
+          }
           const damp = Math.min(1, dt * 6.5);
           this.orbit.theta += (this.targetOrbit.theta - this.orbit.theta) * damp;
           this.orbit.phi += (this.targetOrbit.phi - this.orbit.phi) * damp;
@@ -633,6 +642,9 @@ export class SupplyChain3D {
           if (typeof this.animateNodeIndustryInteriors === 'function') {
             this.animateNodeIndustryInteriors(simState, timeSec, dt, runMult);
           }
+          if (typeof this.animateSimsEffects === 'function') {
+            this.animateSimsEffects(simState, timeSec, dt, runMult);
+          }
 
           // Smart Wall Culling for active interior cutaway (always hides front walls facing camera)
           if (simState.focusedInteriorId) {
@@ -837,5 +849,6 @@ Object.assign(
   dcInteriorMethods,
   nodeIndustryInteriorMethods,
   modelTheme3dMethods,
+  simsEffectMethods,
   labelAndControlMethods
 );

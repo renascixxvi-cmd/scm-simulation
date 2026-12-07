@@ -80,6 +80,16 @@
         <input id="chk-disrupt" type="checkbox" />
         <span class="switch"></span>
       </label>
+      <label class="toggle-wrap" title="아침 → 낮 → 노을 → 밤 주야간 사이클을 자동 순환합니다">
+        <span>시간 순환</span>
+        <input id="chk-auto-cycle" type="checkbox" />
+        <span class="switch"></span>
+      </label>
+      <label class="toggle-wrap" title="경량 합성 효과음 ON/OFF">
+        <span>사운드</span>
+        <input id="chk-sound" type="checkbox" />
+        <span class="switch"></span>
+      </label>
       <label class="toggle-wrap">
         <span>야간 모드</span>
         <input id="chk-night" type="checkbox" />
@@ -103,7 +113,11 @@
             <span class="fac-sep">|</span>
             <span>상류 BWE <strong id="hud-bwe">—</strong></span>
           </div>
-          <button id="btn-cam-reset" class="btn">전체 조망</button>
+          <button id="btn-cam-reset" class="btn" title="WASD 이동 · Q/E 회전 · 우클릭 패닝 · 차량 클릭 시 추적">전체 조망</button>
+          <div id="follow-cam-chip" class="hud-chip hidden" style="gap:6px;">
+            <span id="follow-cam-text">🚚 추적 중</span>
+            <button id="btn-stop-follow" class="btn btn-sm" type="button">해제</button>
+          </div>
           <div id="cam-presets" class="seg-group hidden">
             <button class="seg-btn active" data-cam-preset="iso" type="button">아이소메트릭</button>
             <button class="seg-btn" data-cam-preset="top" type="button">평면도</button>
