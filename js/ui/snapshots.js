@@ -120,9 +120,19 @@ function renderSnapshots(list) {
   `).join('');
 }
 
+let cachedSnapshots = [];
+
+export function saveCurrentSnapshot() {
+  const snap = captureSnapshot(simState);
+  cachedSnapshots = [snap, ...cachedSnapshots].slice(0, MAX_SNAPSHOTS);
+  saveSnapshots(cachedSnapshots);
+  renderSnapshots(cachedSnapshots);
+  return snap;
+}
+
 export function initSnapshotControls() {
-  let snapshots = loadSnapshots();
-  renderSnapshots(snapshots);
+  cachedSnapshots = loadSnapshots();
+  renderSnapshots(cachedSnapshots);
 
   const btnSave = getEl('btn-snap-save');
   const btnClear = getEl('btn-snap-clear');
@@ -131,19 +141,16 @@ export function initSnapshotControls() {
 
   if (btnSave) {
     btnSave.addEventListener('click', () => {
-      const snap = captureSnapshot(simState);
-      snapshots = [snap, ...snapshots].slice(0, MAX_SNAPSHOTS);
-      saveSnapshots(snapshots);
-      renderSnapshots(snapshots);
+      const snap = saveCurrentSnapshot();
       showToast(`TURN ${snap.turn} 스냅샷을 저장했습니다`);
     });
   }
 
   if (btnClear) {
     btnClear.addEventListener('click', () => {
-      snapshots = [];
-      saveSnapshots(snapshots);
-      renderSnapshots(snapshots);
+      cachedSnapshots = [];
+      saveSnapshots(cachedSnapshots);
+      renderSnapshots(cachedSnapshots);
       showToast('저장된 스냅샷을 모두 지웠습니다');
     });
   }
@@ -153,9 +160,9 @@ export function initSnapshotControls() {
       const btn = e.target.closest('button[data-del-snap]');
       if (!btn) return;
       const id = btn.dataset.delSnap;
-      snapshots = snapshots.filter((item) => item.id !== id);
-      saveSnapshots(snapshots);
-      renderSnapshots(snapshots);
+      cachedSnapshots = cachedSnapshots.filter((item) => item.id !== id);
+      saveSnapshots(cachedSnapshots);
+      renderSnapshots(cachedSnapshots);
     });
   }
 

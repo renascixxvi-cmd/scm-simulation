@@ -1,5 +1,5 @@
 // 3D 플로팅 라벨, 컷어웨이 가시성, 야간 모드, 카메라 및 포인터 제어
-import { NODE_IDS, NODE_META, getNodeDisplayMeta } from '../config.js';
+import { NODE_IDS, NODE_META, getNodeDisplayMeta, getIndustryFactoryTheme } from '../config.js';
 import { simState, getPipeSum, isNodeBypassed } from '../engine/simulation.js';
 import { getNodeBullwhip } from '../engine/kpi.js';
 const THREE = globalThis.THREE;
@@ -442,14 +442,16 @@ export const labelAndControlMethods = {
                 if (id === 'FACTORY') {
                   const fm = simState.facMetrics;
                   const stage = (fm.stages || [])[i];
-                  let text = stRef.baseLabel || '';
+                  const indTheme = getIndustryFactoryTheme(simState.modelId);
+                  const baseName = (indTheme.stages[i] && indTheme.stages[i].label) || stRef.baseLabel || '';
+                  let text = baseName;
                   if (fm.processOpen && stage) {
                     const utilPct = Math.round((stage.lastUtil || 0) * 100);
                     const statusBit = stage.downThisTurn
                       ? `고장(${stage.downRemaining}T)`
                       : (fm.openBottleneckId === stage.id ? `병목 ${utilPct}%` : `${utilPct}%`);
                     const wipBit = stage.id === 'INPUT' ? '' : ` · WIP ${stage.wip}`;
-                    text = `${stRef.baseLabel} · ${statusBit}${wipBit}`;
+                    text = `${baseName} · ${statusBit}${wipBit}`;
                   }
                   if (stRef.el.textContent !== text) stRef.el.textContent = text;
                   stRef.el.classList.toggle('is-down', Boolean(fm.processOpen && stage && stage.downThisTurn));
