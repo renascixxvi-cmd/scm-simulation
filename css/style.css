@@ -557,3 +557,29 @@ tr.is-bypassed {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* Enhanced Color-Coded 3D Node Label Cards */
+.fac-label.is-node-card {
+  padding: 5px 10px 5px 7px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  gap: 6px;
+}
+.fac-label.is-node-card.hovered,
+.fac-label.is-node-card.selected {
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.26);
+}
+.fac-code-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}

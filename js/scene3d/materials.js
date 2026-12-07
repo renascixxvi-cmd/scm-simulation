@@ -87,11 +87,12 @@ export const materialMethods = {
   },
 
   initLights() {
-          this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.82);
+          this.hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x94a3b8, 0.85);
           this.scene.add(this.hemiLight);
 
-          this.dirLight = new THREE.DirectionalLight(0xffffff, 0.90);
-          this.dirLight.position.set(28, 46, 26);
+          // Warm daylight key light for crisp architectural shadows
+          this.dirLight = new THREE.DirectionalLight(0xfffbeb, 1.02);
+          this.dirLight.position.set(28, 48, 26);
           this.dirLight.castShadow = true;
           this.dirLight.shadow.mapSize.set(2048, 2048);
           this.dirLight.shadow.camera.left = -45;
@@ -102,6 +103,11 @@ export const materialMethods = {
           this.dirLight.shadow.camera.far = 140;
           this.dirLight.shadow.bias = -0.0005;
           this.scene.add(this.dirLight);
+
+          // Cool sky rim/fill light from opposite side for rich 3D depth
+          this.fillLight = new THREE.DirectionalLight(0xbfdbfe, 0.36);
+          this.fillLight.position.set(-30, 26, -24);
+          this.scene.add(this.fillLight);
   },
 
   addEdges(mesh, opacity = 0.26) {
