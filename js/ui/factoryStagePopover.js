@@ -1,6 +1,6 @@
 // 3D 공장 내부 설비 클릭 시 열리는 공정별 퀵 제어 팝오버
 
-import { PROCESS_OPEN } from '../config.js';
+import { PROCESS_OPEN, getIndustryFactoryTheme } from '../config.js';
 import { simState, syncFactoryDerived } from '../engine/simulation.js';
 import { ensureProcessStages, normalizeStage, stageCapacity } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
@@ -56,7 +56,8 @@ function renderFactoryStagePopover() {
   const capa = stageCapacity(stage, fm.overtime);
   const utilPct = Math.round((stage.lastUtil || 0) * 100);
 
-  titleEl.textContent = `${stage.name} 공정 제어`;
+  const indStage = getIndustryFactoryTheme(simState.modelId).stages.find((s) => s.id === stage.id);
+  titleEl.textContent = `${indStage ? indStage.label : stage.name} 공정 제어`;
   if (badgeEl) {
     if (!fm.processOpen) {
       badgeEl.textContent = '블랙박스 모드';

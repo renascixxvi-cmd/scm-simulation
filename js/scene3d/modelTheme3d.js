@@ -73,6 +73,153 @@ export const modelTheme3dMethods = {
     this._buildColdchainThemeProps(this.modelThemeGroups.coldchain);
     this._buildB2bThemeProps(this.modelThemeGroups.b2b_mto);
     this._buildGlobalImportThemeProps(this.modelThemeGroups.global_import);
+    this._buildIndustryInteriorOverlays();
+  },
+
+  _buildIndustryInteriorOverlays() {
+    this.interiorOverlays = {
+      SUPPLIER: {},
+      DISTRIBUTOR: {},
+      RETAILER: {}
+    };
+    this.dcDirectLaneOverlay = null;
+
+    const addOverlay = (nodeId, modelId) => {
+      const parent = this.interiors && this.interiors[nodeId];
+      if (!parent) return null;
+      const grp = new THREE.Group();
+      grp.visible = false;
+      parent.add(grp);
+      this.interiorOverlays[nodeId][modelId] = grp;
+      return grp;
+    };
+
+    // 1. SUPPLIER interior overlays
+    const supCold = addOverlay('SUPPLIER', 'coldchain');
+    if (supCold) {
+      const crateColors = [0x22c55e, 0xf97316, 0x84cc16];
+      const cGeo = new THREE.BoxGeometry(0.42, 0.28, 0.36);
+      for (let i = 0; i < 6; i += 1) {
+        const m = new THREE.Mesh(cGeo, new THREE.MeshStandardMaterial({ color: crateColors[i % 3], roughness: 0.5 }));
+        m.position.set(-2.2 + (i % 3) * 0.52, 0.42 + Math.floor(i / 3) * 0.30, 1.15);
+        supCold.add(m);
+      }
+      const frostWall = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 0.14, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x06b6d4, emissiveIntensity: 0.6 })
+      );
+      frostWall.position.set(0, 1.85, -1.9);
+      supCold.add(frostWall);
+    }
+
+    const supB2b = addOverlay('SUPPLIER', 'b2b_mto');
+    if (supB2b) {
+      const canMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.2 });
+      const canGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.85, 12);
+      for (let i = 0; i < 4; i += 1) {
+        const can = new THREE.Mesh(canGeo, canMat);
+        can.position.set(-1.6 + i * 0.55, 0.68, 1.15);
+        supB2b.add(can);
+      }
+    }
+
+    const supImport = addOverlay('SUPPLIER', 'global_import');
+    if (supImport) {
+      const cols = [0xdc2626, 0x0284c7, 0xea580c];
+      const boxGeo = new THREE.BoxGeometry(0.85, 0.58, 0.48);
+      cols.forEach((hex, idx) => {
+        const c = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.5 }));
+        c.position.set(-1.6 + idx * 1.1, 0.55, 1.25);
+        this.addEdges(c, 0.25);
+        supImport.add(c);
+      });
+    }
+
+    // 2. DISTRIBUTOR (DC) interior overlays + Direct Bypass Express Lane
+    const dcCold = addOverlay('DISTRIBUTOR', 'coldchain');
+    if (dcCold) {
+      const curtain = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.12, 1.9),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+      );
+      curtain.scale.x = 34;
+      curtain.rotation.y = Math.PI / 2;
+      curtain.position.set(-0.2, 1.2, 0);
+      dcCold.add(curtain);
+    }
+
+    const dcD2c = addOverlay('DISTRIBUTOR', 'd2c');
+    if (dcD2c) {
+      const trackMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      [-0.5, 0.6, 1.7].forEach((tx) => {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 3.6), trackMat);
+        strip.position.set(tx, 0.26, 0);
+        dcD2c.add(strip);
+      });
+    }
+
+    if (this.interiors && this.interiors.DISTRIBUTOR) {
+      const expressLane = new THREE.Group();
+      const laneStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.65, 3.8),
+        new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.32, side: THREE.DoubleSide })
+      );
+      laneStrip.rotation.x = -Math.PI / 2;
+      laneStrip.position.set(2.15, 0.255, 0);
+      const beacon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.7, 0.14, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.9 })
+      );
+      beacon.position.set(2.15, 1.65, 1.85);
+      expressLane.add(laneStrip, beacon);
+      expressLane.visible = false;
+      this.interiors.DISTRIBUTOR.add(expressLane);
+      this.dcDirectLaneOverlay = expressLane;
+    }
+
+    // 3. RETAILER interior overlays
+    const retD2c = addOverlay('RETAILER', 'd2c');
+    if (retD2c) {
+      // Dark Store online packing stations + courier totes
+      const deskMat = new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.45 });
+      const toteMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.4 });
+      [-0.6, 0.8].forEach((dx) => {
+        const desk = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.58, 0.62), deskMat);
+        desk.position.set(dx, 0.54, 1.15);
+        const tote = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.24, 0.34), toteMat);
+        tote.position.set(dx, 0.95, 1.15);
+        retD2c.add(desk, tote);
+      });
+    }
+
+    const retCold = addOverlay('RETAILER', 'coldchain');
+    if (retCold) {
+      // Glass-front chilled display cases
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd, transparent: true, opacity: 0.45, roughness: 0.15
+      });
+      [-0.4, 1.4].forEach((cx) => {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.25, 2.5), glassMat);
+        glass.position.set(cx, 0.92, -0.45);
+        retCold.add(glass);
+      });
+    }
+
+    const retB2b = addOverlay('RETAILER', 'b2b_mto');
+    if (retB2b) {
+      // B2B Pallet Receiving & QC Inspection Desk
+      const desk = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.72, 0.75),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45 })
+      );
+      desk.position.set(0.4, 0.60, 1.25);
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(2.22, 0.08, 0.77),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4 })
+      );
+      stripe.position.set(0.4, 0.98, 1.25);
+      retB2b.add(desk, stripe);
+    }
   },
 
   _buildD2cThemeProps(g) {
@@ -315,6 +462,25 @@ export const modelTheme3dMethods = {
     }
     if (this.whApronGroup) {
       this.whApronGroup.visible = !whBypassed;
+    }
+
+    // 5. Dynamic industry interior overlays (Supplier, DC, Retailer) & DC direct express lane
+    if (this.interiorOverlays) {
+      Object.values(this.interiorOverlays).forEach((byModel) => {
+        Object.entries(byModel).forEach(([mId, grp]) => {
+          grp.visible = mId === modelId;
+        });
+      });
+    }
+    if (this.dcDirectLaneOverlay) {
+      this.dcDirectLaneOverlay.visible = whBypassed;
+    }
+    if (this.anim && this.anim.retShoppers) {
+      const hideShoppers = modelId === 'b2b_mto';
+      this.anim.retShoppers.forEach((s, idx) => {
+        const d2cLimit = modelId === 'd2c' ? idx === 0 : true;
+        s.mesh.visible = !hideShoppers && d2cLimit;
+      });
     }
   },
 

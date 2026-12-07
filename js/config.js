@@ -409,3 +409,76 @@ export function getNodeDisplayMeta(nodeId, modelId = DEFAULT_MODEL_ID) {
     name: override.name || base.name
   };
 }
+
+// 업종별 공장 내부(5공정) 명칭·바닥 팔레트·제품 변형 색상·작업자 복장
+export const INDUSTRY_FACTORY_THEME = {
+  traditional: {
+    floorBg: '#f8fafc',
+    banner: 'STANDARD MANUFACTURING LINE · 5-STAGE',
+    workerCoat: null, // keep per-stage accent
+    itemColors: { raw: 0x94a3b8, machined: 0xf59e0b, assembled: 0x2563eb, packed: 0xd6b07c },
+    stages: [
+      { id: 'INPUT',    label: '01 투입',   code: '01 INPUT',  sub: '투입 · 피더' },
+      { id: 'MACHINE',  label: '02 가공',   code: '02 CNC',    sub: '가공 · 프레스' },
+      { id: 'ASSEMBLY', label: '03 조립',   code: '03 ASSY',   sub: '조립 · 로봇암' },
+      { id: 'INSPECT',  label: '04 검사',   code: '04 QA',     sub: '비전 검사' },
+      { id: 'PACK',     label: '05 포장',   code: '05 PACK',   sub: '포장 · 출하' }
+    ]
+  },
+  d2c: {
+    floorBg: '#eef2ff',
+    banner: 'D2C AUTOMATED FULFILLMENT PRODUCTION · EXPRESS',
+    workerCoat: 0x4f46e5,
+    itemColors: { raw: 0x94a3b8, machined: 0x6366f1, assembled: 0x0ea5e9, packed: 0x4f46e5 },
+    stages: [
+      { id: 'INPUT',    label: '01 원부자재', code: '01 FEED',   sub: '자동 피딩' },
+      { id: 'MACHINE',  label: '02 고속성형', code: '02 MOLD',   sub: '고속 성형' },
+      { id: 'ASSEMBLY', label: '03 모듈조립', code: '03 MOD',    sub: '모듈 조립' },
+      { id: 'INSPECT',  label: '04 자동검수', code: '04 AUTO-QA', sub: '자동 비전검수' },
+      { id: 'PACK',     label: '05 택배포장', code: '05 PARCEL', sub: 'D2C 택배실링' }
+    ]
+  },
+  coldchain: {
+    floorBg: '#ecfeff',
+    banner: 'COLD-CHAIN PROCESSING ROOM · +2°C CHILLED',
+    workerCoat: 0x06b6d4,
+    itemColors: { raw: 0x22c55e, machined: 0x84cc16, assembled: 0x38bdf8, packed: 0xe0f2fe },
+    stages: [
+      { id: 'INPUT',    label: '01 원물세척', code: '01 WASH',   sub: '세척 · 예냉' },
+      { id: 'MACHINE',  label: '02 신선선별', code: '02 SORT',   sub: '광학 선별' },
+      { id: 'ASSEMBLY', label: '03 소분가공', code: '03 CUT',    sub: '신선 소분' },
+      { id: 'INSPECT',  label: '04 콜드체크', code: '04 TEMP-QA', sub: '온도·신선 검사' },
+      { id: 'PACK',     label: '05 보냉포장', code: '05 ICE-PK', sub: '아이스팩 포장' }
+    ]
+  },
+  b2b_mto: {
+    floorBg: '#f1f5f9',
+    banner: 'CLASS-100 CLEANROOM FAB · PRECISION MTO',
+    workerCoat: 0xf8fafc,
+    itemColors: { raw: 0xcbd5e1, machined: 0x6366f1, assembled: 0x1e293b, packed: 0x94a3b8 },
+    stages: [
+      { id: 'INPUT',    label: '01 웨이퍼',   code: '01 WAFER',  sub: '웨이퍼 투입' },
+      { id: 'MACHINE',  label: '02 노광·식각', code: '02 LITHO',  sub: '정밀 노광' },
+      { id: 'ASSEMBLY', label: '03 패키징',   code: '03 PKG',    sub: '칩 패키징' },
+      { id: 'INSPECT',  label: '04 프로브',   code: '04 PROBE',  sub: '전기 프로브' },
+      { id: 'PACK',     label: '05 진공실링', code: '05 SEAL',   sub: '방진 트레이' }
+    ]
+  },
+  global_import: {
+    floorBg: '#f8fafc',
+    banner: 'BONDED CUSTOMS & INSPECTION HUB · IMPORT',
+    workerCoat: 0xf97316,
+    itemColors: { raw: 0xdc2626, machined: 0x0284c7, assembled: 0xf59e0b, packed: 0xd6b07c },
+    stages: [
+      { id: 'INPUT',    label: '01 하역입고', code: '01 UNLOAD', sub: '컨테이너 하역' },
+      { id: 'MACHINE',  label: '02 X-Ray통관', code: '02 X-RAY',  sub: '세관 X-Ray' },
+      { id: 'ASSEMBLY', label: '03 라벨·분류', code: '03 LABEL',  sub: '국문 라벨링' },
+      { id: 'INSPECT',  label: '04 세관검수', code: '04 CUSTOMS', sub: '통관 적합검수' },
+      { id: 'PACK',     label: '05 국내출고', code: '05 RELEASE', sub: '국내 출고적재' }
+    ]
+  }
+};
+
+export function getIndustryFactoryTheme(modelId = DEFAULT_MODEL_ID) {
+  return INDUSTRY_FACTORY_THEME[modelId] || INDUSTRY_FACTORY_THEME[DEFAULT_MODEL_ID];
+}

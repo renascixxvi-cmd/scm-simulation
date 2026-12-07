@@ -1,6 +1,8 @@
 // 스마트 팩토리 3D 내부 빌더 및 실시간 공정 애니메이션
-// 5개 공정(투입·가공·조립·검사·포장) 전용 설비, 컬러 바닥 존, 단계별 제품 변형,
+// 5개 공정(투입·가공·조립·검사·포장) 전용 설비, 업종별 컬러 바닥 존, 단계별 제품 변형,
 // 불량 리젝트 분기, 3색 안돈 타워램프, 공정별 WIP 버퍼 및 동적 작업자를 담당합니다.
+
+import { getIndustryFactoryTheme } from '../config.js';
 
 const THREE = globalThis.THREE;
 
@@ -8,14 +10,15 @@ const STAGE_IDS = ['INPUT', 'MACHINE', 'ASSEMBLY', 'INSPECT', 'PACK'];
 const STAGE_XS = [-2.4, -1.2, 0.0, 1.2, 2.4];
 const STAGE_COLORS = [0x3b82f6, 0xf59e0b, 0x6366f1, 0x06b6d4, 0x10b981];
 
-function makeFactoryFloorTexture() {
+function makeFactoryFloorTexture(modelId = 'traditional') {
+  const theme = getIndustryFactoryTheme(modelId);
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 704;
   const ctx = c.getContext('2d');
 
-  // Base industrial epoxy floor
-  ctx.fillStyle = '#f8fafc';
+  // Base industrial epoxy floor tinted per industry
+  ctx.fillStyle = theme.floorBg || '#f8fafc';
   ctx.fillRect(0, 0, c.width, c.height);
 
   // Subtle floor tile grid
@@ -28,18 +31,26 @@ function makeFactoryFloorTexture() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(c.width, y); ctx.stroke();
   }
 
+  // Top industry banner stripe
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(67, 14, 906, 30);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(theme.banner, 82, 34);
+
   // 5 color-coded process zone pads (top half: machine bays)
-  const zones = [
-    { label: '01 INPUT', sub: '투입 · 피더', fill: 'rgba(59, 130, 246, 0.11)', border: '#3b82f6' },
-    { label: '02 CNC', sub: '가공 · 프레스', fill: 'rgba(245, 158, 11, 0.12)', border: '#f59e0b' },
-    { label: '03 ASSY', sub: '조립 · 로봇암', fill: 'rgba(99, 102, 241, 0.11)', border: '#6366f1' },
-    { label: '04 QA', sub: '비전 검사', fill: 'rgba(6, 182, 212, 0.11)', border: '#06b6d4' },
-    { label: '05 PACK', sub: '포장 · 출하', fill: 'rgba(16, 185, 129, 0.11)', border: '#10b981' }
+  const palette = [
+    { fill: 'rgba(59, 130, 246, 0.11)', border: '#3b82f6' },
+    { fill: 'rgba(245, 158, 11, 0.12)', border: '#f59e0b' },
+    { fill: 'rgba(99, 102, 241, 0.11)', border: '#6366f1' },
+    { fill: 'rgba(6, 182, 212, 0.11)', border: '#06b6d4' },
+    { fill: 'rgba(16, 185, 129, 0.11)', border: '#10b981' }
   ];
 
   const zoneW = 178;
   const startX = 67;
-  zones.forEach((z, idx) => {
+  theme.stages.forEach((st, idx) => {
+    const z = palette[idx];
     const x = startX + idx * 182;
     ctx.fillStyle = z.fill;
     ctx.fillRect(x, 56, zoneW, 290);
@@ -49,11 +60,11 @@ function makeFactoryFloorTexture() {
 
     // Zone header text on floor
     ctx.fillStyle = z.border;
-    ctx.font = 'bold 18px sans-serif';
-    ctx.fillText(z.label, x + 10, 82);
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(st.code, x + 10, 82);
     ctx.fillStyle = '#475569';
     ctx.font = '600 13px sans-serif';
-    ctx.fillText(z.sub, x + 10, 100);
+    ctx.fillText(st.sub, x + 10, 100);
   });
 
   // Main conveyor corridor band
@@ -136,21 +147,21 @@ function createAndonTower(x, z) {
   return { group, redMat, amberMat, greenMat };
 }
 
-function createTransformingItem(mats) {
+function createTransformingItem(itemMats) {
   const g = new THREE.Group();
 
-  // Stage 0: Raw silver metal billet
+  // Stage 0: Raw material / wafer / produce / imported cargo
   const raw = new THREE.Mesh(
     new THREE.BoxGeometry(0.32, 0.12, 0.28),
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.3 })
+    itemMats.raw
   );
   raw.position.y = 0.06;
 
-  // Stage 1: Machined precision part (amber body + machined slot)
+  // Stage 1: Processed / machined / sorted / scanned part
   const machined = new THREE.Group();
   const mBase = new THREE.Mesh(
     new THREE.BoxGeometry(0.30, 0.16, 0.26),
-    new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.35, roughness: 0.35 })
+    itemMats.machined
   );
   mBase.position.y = 0.08;
   const mCore = new THREE.Mesh(
@@ -160,11 +171,11 @@ function createTransformingItem(mats) {
   mCore.position.y = 0.12;
   machined.add(mBase, mCore);
 
-  // Stage 2: Assembled sub-unit (blue housing + cap)
+  // Stage 2: Assembled / packaged sub-unit
   const assembled = new THREE.Group();
   const aBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.32, 0.22, 0.28),
-    new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.25, roughness: 0.35 })
+    itemMats.assembled
   );
   aBody.position.y = 0.11;
   const aTop = new THREE.Mesh(
@@ -174,9 +185,9 @@ function createTransformingItem(mats) {
   aTop.position.y = 0.25;
   assembled.add(aBody, aTop);
 
-  // Stage 3: Packed finished kraft carton with tape stripe
+  // Stage 3: Packed finished carton / cooler / antistatic tray
   const packed = new THREE.Group();
-  const pBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.34), mats.kraft);
+  const pBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.34), itemMats.packed);
   pBox.position.y = 0.14;
   const pTape = new THREE.Mesh(
     new THREE.BoxGeometry(0.37, 0.02, 0.08),
@@ -193,15 +204,28 @@ export const factoryInteriorMethods = {
   buildFactoryInterior() {
     const g = this.createInteriorBase('FACTORY');
 
-    // 1. Smart Factory Floor Zoning Plane
-    const floorTex = makeFactoryFloorTexture();
+    // 1. Smart Factory Floor Zoning Plane (dynamically swapped per industry)
+    this.facFloorTextures = { traditional: makeFactoryFloorTexture('traditional') };
+    this.facFloorMat = new THREE.MeshStandardMaterial({
+      map: this.facFloorTextures.traditional,
+      roughness: 0.72,
+      metalness: 0.05
+    });
     const floorOverlay = new THREE.Mesh(
       new THREE.PlaneGeometry(6.3, 4.35),
-      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.72, metalness: 0.05 })
+      this.facFloorMat
     );
     floorOverlay.rotation.x = -Math.PI / 2;
     floorOverlay.position.set(0, 0.246, 0);
     g.add(floorOverlay);
+
+    // Shared conveyor transforming item materials (dynamically recolored per industry)
+    this.facItemMats = {
+      raw: new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.55, roughness: 0.32 }),
+      machined: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.35, roughness: 0.35 }),
+      assembled: new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.25, roughness: 0.35 }),
+      packed: new THREE.MeshStandardMaterial({ color: 0xd6b07c, roughness: 0.72 })
+    };
 
     // 2. Main Conveyor Belt with side rails & rollers
     const convFrame = new THREE.Mesh(new THREE.BoxGeometry(5.85, 0.18, 0.72), this.mats.slate);
@@ -507,7 +531,7 @@ export const factoryInteriorMethods = {
 
     // 6. Conveyor Transforming Items (8 items transforming across the 5 stages)
     for (let i = 0; i < 8; i += 1) {
-      const item = createTransformingItem(this.mats);
+      const item = createTransformingItem(this.facItemMats);
       item.group.position.set(-2.65 + (i / 8) * 5.3, 0.60, 0.22);
       g.add(item.group);
       this.anim.facConveyorBoxes.push({
@@ -528,7 +552,40 @@ export const factoryInteriorMethods = {
     };
   },
 
+  syncFactoryIndustryTheme(modelId) {
+    const id = modelId || 'traditional';
+    const theme = getIndustryFactoryTheme(id);
+    if (this.facFloorMat && this.facFloorTextures) {
+      if (!this.facFloorTextures[id]) {
+        this.facFloorTextures[id] = makeFactoryFloorTexture(id);
+      }
+      if (this.facFloorMat.map !== this.facFloorTextures[id]) {
+        this.facFloorMat.map = this.facFloorTextures[id];
+        this.facFloorMat.needsUpdate = true;
+      }
+    }
+    if (this.facItemMats && theme.itemColors) {
+      this.facItemMats.raw.color.setHex(theme.itemColors.raw);
+      this.facItemMats.machined.color.setHex(theme.itemColors.machined);
+      this.facItemMats.assembled.color.setHex(theme.itemColors.assembled);
+      this.facItemMats.packed.color.setHex(theme.itemColors.packed);
+    }
+    // Recolor factory workers' coats per industry (e.g. white cleanroom suits, cyan cold suits)
+    if (this.anim.facStageWorkers) {
+      this.anim.facStageWorkers.forEach((workers, idx) => {
+        const coatHex = theme.workerCoat !== null ? theme.workerCoat : STAGE_COLORS[idx];
+        workers.forEach((w) => {
+          const torso = w.children && w.children[0];
+          if (torso && torso.material && torso.material.color) {
+            torso.material.color.setHex(coatHex);
+          }
+        });
+      });
+    }
+  },
+
   syncFactoryVisualState(state) {
+    this.syncFactoryIndustryTheme(state.modelId);
     const fm = state.facMetrics;
     const stages = (fm.processOpen && Array.isArray(fm.stages) && fm.stages.length === 5) ? fm.stages : null;
 

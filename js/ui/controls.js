@@ -1,5 +1,6 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
+import { getSupplyChainModel } from '../config.js';
 import { simState, initSim, syncFactoryDerived, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
@@ -14,7 +15,7 @@ import {
   applyProcessOpen
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
-import { initSnapshotControls } from './snapshots.js';
+import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
@@ -87,18 +88,67 @@ export function bindEvents(commitTurn) {
     simState.speed = Number(e.target.value);
   });
   const selModel = getEl('sel-model');
+  const modal = getEl('model-switch-modal');
+  let pendingModelId = null;
+
+  const commitModelSwitch = (modelId, saveSnapFirst) => {
+    if (saveSnapFirst) {
+      saveCurrentSnapshot();
+    }
+    const model = applySupplyChainModel(modelId);
+    if (simState.focusedInteriorId) {
+      exitInterior();
+    }
+    if (sceneRef.current) {
+      sceneRef.current.syncTurnState(simState);
+      sceneRef.current.applyCutawayVisibility();
+    }
+    syncAllUI();
+    showToast(
+      saveSnapFirst
+        ? `이전 KPI 스냅샷 저장 후 [${model.name}] 모델로 전환했습니다`
+        : `시뮬레이션 종료 후 [${model.name}] 모델로 전환했습니다`
+    );
+  };
+
+  if (modal) {
+    const closeModal = () => {
+      modal.classList.add('hidden');
+      pendingModelId = null;
+    };
+    getEl('msm-save-switch').addEventListener('click', () => {
+      const nextId = pendingModelId;
+      closeModal();
+      if (nextId) commitModelSwitch(nextId, true);
+    });
+    getEl('msm-just-switch').addEventListener('click', () => {
+      const nextId = pendingModelId;
+      closeModal();
+      if (nextId) commitModelSwitch(nextId, false);
+    });
+    getEl('msm-cancel').addEventListener('click', () => {
+      if (selModel) selModel.value = simState.modelId;
+      closeModal();
+    });
+  }
+
   if (selModel) {
     selModel.addEventListener('change', (e) => {
-      const model = applySupplyChainModel(e.target.value);
-      if (simState.focusedInteriorId && isNodeBypassed(simState.focusedInteriorId)) {
-        exitInterior();
+      const nextId = e.target.value;
+      if (nextId === simState.modelId) return;
+      simState.running = false;
+      if (simState.turn > 0 && modal) {
+        pendingModelId = nextId;
+        const targetModel = getSupplyChainModel(nextId);
+        const desc = getEl('msm-desc');
+        if (desc) {
+          desc.textContent = `현재 TURN ${simState.turn} 시뮬레이션이 종료되고 [${targetModel.name}] 업종의 3D 공급망·내부 설비·파라미터로 초기화됩니다.`;
+        }
+        modal.classList.remove('hidden');
+        syncAllUI();
+        return;
       }
-      if (sceneRef.current) {
-        sceneRef.current.syncTurnState(simState);
-        sceneRef.current.applyCutawayVisibility();
-      }
-      syncAllUI();
-      showToast(`공급망 모델 전환: ${model.name}`);
+      commitModelSwitch(nextId, false);
     });
   }
   getEl('sel-scenario').addEventListener('change', (e) => {

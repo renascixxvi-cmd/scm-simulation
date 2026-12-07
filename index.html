@@ -722,6 +722,18 @@
     </section>
   </main>
 
+  <div id="model-switch-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="msm-title">
+    <div class="modal-card">
+      <div id="msm-title" class="modal-title">진행 중인 시뮬레이션을 종료할까요?</div>
+      <p id="msm-desc" class="modal-desc">업종을 변경하면 현재 시뮬레이션이 종료되고 새 업종의 3D 공급망과 기본 파라미터로 초기화됩니다.</p>
+      <div class="modal-actions">
+        <button id="msm-save-switch" class="btn btn-primary" type="button">스냅샷 저장 후 전환</button>
+        <button id="msm-just-switch" class="btn" type="button">종료 후 전환</button>
+        <button id="msm-cancel" class="btn" type="button">취소</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
 
   <script type="module" src="js/main.js"></script>
