@@ -14,6 +14,7 @@ import {
   applyProcessOpen
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
+import { initSnapshotControls } from './snapshots.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -43,6 +44,7 @@ export function bindEvents(commitTurn) {
   getEl('tab-3d').addEventListener('click', () => setMainTab('3D'));
   getEl('tab-ct').addEventListener('click', () => setMainTab('CT'));
   uiCache.ctTabEls.forEach((b) => b.addEventListener('click', () => setCtSubTab(b.dataset.ct)));
+  initSnapshotControls();
 
   getEl('mode-obs').addEventListener('click', () => {
     simState.mode = 'OBSERVE';

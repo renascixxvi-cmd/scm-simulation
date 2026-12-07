@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SCM SIMULATOR — 5-Stage 3D Supply Chain &amp; Cutaway Interiors</title>
   <link rel="stylesheet" href="css/style.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="vendor/three.r128.min.js"></script>
 </head>
 <body>
 <!-- TOP HEADER -->
@@ -295,6 +295,39 @@
                   </tr>
                 </thead>
                 <tbody id="ct-ov-matrix"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="ct-card" style="margin-top:14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <div>
+                <div class="ct-card-title" style="margin-bottom:2px;">시나리오 KPI 스냅샷 비교 &amp; CSV 내보내기</div>
+                <div class="ct-card-sub" style="margin-bottom:0;">파라미터를 변경해 재실행한 결과를 나란히 비교하거나, 최근 턴 이력을 CSV로 저장합니다.</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button id="btn-snap-save" class="btn btn-sm btn-primary" type="button">현재 스냅샷 저장</button>
+                <button id="btn-export-csv" class="btn btn-sm" type="button">이력 CSV 내보내기</button>
+                <button id="btn-snap-clear" class="btn btn-sm" type="button">비교 초기화</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="tabular">
+                <thead>
+                  <tr>
+                    <th>저장 시각</th>
+                    <th>시나리오 / 분포</th>
+                    <th>옵션</th>
+                    <th class="num">턴</th>
+                    <th class="num">총비용</th>
+                    <th class="num">충족률</th>
+                    <th class="num">상류 BWE</th>
+                    <th class="num">공장 OEE</th>
+                    <th class="num">이탈손실</th>
+                    <th class="num">관리</th>
+                  </tr>
+                </thead>
+                <tbody id="ct-ov-snapshots"></tbody>
               </table>
             </div>
           </div>

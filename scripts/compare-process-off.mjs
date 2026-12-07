@@ -1,6 +1,6 @@
 // 공정 오픈 모드를 끈 채 80턴을 돌려, 블랙박스 공장과 KPI가 같은지 비교합니다.
-// node --experimental-default-type=module scripts/compare-process-off.mjs --write /tmp/golden.json
-// node --experimental-default-type=module scripts/compare-process-off.mjs --compare /tmp/golden.json
+// node scripts/compare-process-off.mjs --write /tmp/golden.json
+// node scripts/compare-process-off.mjs --compare /tmp/golden.json
 
 import { simState, initSim, advanceTurn } from '../js/engine/simulation.js';
 import { formatFillRate, getNodeBullwhip } from '../js/engine/kpi.js';
