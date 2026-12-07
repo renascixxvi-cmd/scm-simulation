@@ -290,10 +290,56 @@ export const labelAndControlMethods = {
   },
 
   resetCamera() {
+          this.stopFollowCam();
           this.targetOrbit.target.set(0, 0, 1);
           this.targetOrbit.zoom = 1.0;
           this.targetOrbit.theta = Math.PI * 0.24;
           this.targetOrbit.phi = Math.PI * 0.28;
+  },
+
+  startFollowCam(mesh, label = '운송 차량') {
+          this.followTarget = { mesh, label };
+          this.targetOrbit.zoom = 2.35;
+          const chip = document.getElementById('follow-cam-chip');
+          const txt = document.getElementById('follow-cam-text');
+          if (txt) txt.textContent = `${label} 추적 중`;
+          if (chip) chip.classList.remove('hidden');
+  },
+
+  stopFollowCam() {
+          this.followTarget = null;
+          const chip = document.getElementById('follow-cam-chip');
+          if (chip) chip.classList.add('hidden');
+  },
+
+  updateFreeCamera(dt) {
+          // 1. Follow-Cam tracking
+          if (this.followTarget) {
+            if (!this.followTarget.mesh || !this.followTarget.mesh.visible || simState.focusedInteriorId) {
+              this.stopFollowCam();
+            } else {
+              this.targetOrbit.target.lerp(this.followTarget.mesh.position, Math.min(1, dt * 8));
+              return;
+            }
+          }
+          // 2. WASD / Q,E Sims-style free keyboard navigation
+          const keys = this._keysPressed;
+          if (!keys || keys.size === 0) return;
+          const panSpd = (26 / Math.max(0.6, this.orbit.zoom)) * dt;
+          const sinT = Math.sin(this.orbit.theta);
+          const cosT = Math.cos(this.orbit.theta);
+          let dx = 0;
+          let dz = 0;
+          if (keys.has('KeyW') || keys.has('ArrowUp'))    { dx -= sinT * panSpd; dz -= cosT * panSpd; }
+          if (keys.has('KeyS') || keys.has('ArrowDown'))  { dx += sinT * panSpd; dz += cosT * panSpd; }
+          if (keys.has('KeyA') || keys.has('ArrowLeft'))  { dx -= cosT * panSpd; dz += sinT * panSpd; }
+          if (keys.has('KeyD') || keys.has('ArrowRight')) { dx += cosT * panSpd; dz -= sinT * panSpd; }
+          if (keys.has('KeyQ')) this.targetOrbit.theta -= 1.35 * dt;
+          if (keys.has('KeyE')) this.targetOrbit.theta += 1.35 * dt;
+          if (dx !== 0 || dz !== 0) {
+            this.targetOrbit.target.x = Math.max(-34, Math.min(34, this.targetOrbit.target.x + dx));
+            this.targetOrbit.target.z = Math.max(-21, Math.min(21, this.targetOrbit.target.z + dz));
+          }
   },
 
   setInteriorCameraPreset(preset) {
@@ -314,7 +360,9 @@ export const labelAndControlMethods = {
   },
 
   bindPointerControls() {
-          let dragging = false, startX = 0, startY = 0, moved = false;
+          let dragging = false, dragMode = 'orbit', startX = 0, startY = 0, moved = false;
+          this._keysPressed = new Set();
+          this.followTarget = null;
 
           const pickNode = (e) => {
             const rect = this.canvas.getBoundingClientRect();
@@ -323,6 +371,22 @@ export const labelAndControlMethods = {
             this.raycaster.setFromCamera(this.pointer, this.camera);
             const hits = this.raycaster.intersectObjects(this.hitTargets, false);
             return hits.length > 0 ? hits[0].object.userData.nodeId : null;
+          };
+
+          const pickFollowAgent = (e) => {
+            if (simState.focusedInteriorId) return null;
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.pointer, this.camera);
+            const candidates = [];
+            (this.trucks || []).forEach((tr) => { if (tr.mesh.visible) candidates.push({ mesh: tr.mesh, label: '🚚 운송 트럭' }); });
+            (this.onlineDrones || []).forEach((dr) => { if (dr.mesh.visible) candidates.push({ mesh: dr.mesh, label: '🚁 배송 드론' }); });
+            for (let i = 0; i < candidates.length; i += 1) {
+              const hits = this.raycaster.intersectObject(candidates[i].mesh, true);
+              if (hits.length > 0) return candidates[i];
+            }
+            return null;
           };
 
           const pickFactoryStage = (e) => {
@@ -349,16 +413,30 @@ export const labelAndControlMethods = {
             return hits.length > 0 ? hits[0].object.userData.dcZoneId : null;
           };
 
+          this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
           this.canvas.addEventListener('pointerdown', (e) => {
-            dragging = true; moved = false; startX = e.clientX; startY = e.clientY;
+            dragging = true;
+            dragMode = (e.button === 2 || e.shiftKey) ? 'pan' : 'orbit';
+            moved = false;
+            startX = e.clientX;
+            startY = e.clientY;
           });
           window.addEventListener('pointermove', (e) => {
             if (dragging) {
               const dx = e.clientX - startX; const dy = e.clientY - startY;
               if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
               startX = e.clientX; startY = e.clientY;
-              this.targetOrbit.theta -= dx * 0.006;
-              this.targetOrbit.phi = Math.max(0.28, Math.min(1.22, this.targetOrbit.phi - dy * 0.005));
+              if (dragMode === 'pan') {
+                this.stopFollowCam();
+                const panFactor = 0.055 / Math.max(0.6, this.orbit.zoom);
+                const sinT = Math.sin(this.orbit.theta);
+                const cosT = Math.cos(this.orbit.theta);
+                this.targetOrbit.target.x = Math.max(-34, Math.min(34, this.targetOrbit.target.x - (dx * cosT + dy * sinT) * panFactor));
+                this.targetOrbit.target.z = Math.max(-21, Math.min(21, this.targetOrbit.target.z + (dx * sinT - dy * cosT) * panFactor));
+              } else {
+                this.targetOrbit.theta -= dx * 0.006;
+                this.targetOrbit.phi = Math.max(0.28, Math.min(1.22, this.targetOrbit.phi - dy * 0.005));
+              }
               return;
             }
             if (!simState.focusedInteriorId && e.target === this.canvas) {
@@ -397,12 +475,38 @@ export const labelAndControlMethods = {
               }
               return;
             }
+            const agent = pickFollowAgent(e);
+            if (agent) {
+              this.startFollowCam(agent.mesh, agent.label);
+              return;
+            }
             const id = pickNode(e);
-            if (id) this._selectNode(id);
+            if (id) {
+              this.stopFollowCam();
+              this._selectNode(id);
+            }
           });
           this.canvas.addEventListener('dblclick', (e) => {
             const id = pickNode(e);
             if (id) this._focusInterior(id);
+          });
+
+          window.addEventListener('keydown', (e) => {
+            const tag = e.target && e.target.tagName;
+            if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+            if (e.code === 'Escape') {
+              this.stopFollowCam();
+              return;
+            }
+            if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+              this._keysPressed.add(e.code);
+            }
+          });
+          window.addEventListener('keyup', (e) => {
+            this._keysPressed.delete(e.code);
+          });
+          window.addEventListener('blur', () => {
+            this._keysPressed.clear();
           });
   },
 

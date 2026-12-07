@@ -771,3 +771,21 @@ tr.is-bypassed {
   color: #059669;
   font-weight: 600;
 }
+
+/* Sims-Style Floating Event Popups */
+.sim-float-pop {
+  position: absolute;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+  z-index: 30;
+  will-change: transform, opacity;
+}
+.sim-float-pop.is-danger { background: #ef4444; color: #ffffff; }
+.sim-float-pop.is-warn   { background: #f59e0b; color: #ffffff; }
+.sim-float-pop.is-ok     { background: #10b981; color: #ffffff; }
+.sim-float-pop.is-info   { background: #2563eb; color: #ffffff; }

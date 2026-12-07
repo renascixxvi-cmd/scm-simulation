@@ -13,10 +13,12 @@ import {
 } from './ui/dashboard.js';
 import { openFactoryStagePopover } from './ui/factoryStagePopover.js';
 import { openDcZonePopover } from './ui/dcZonePopover.js';
+import { playTurnTick } from './ui/soundFx.js';
 import { bindEvents } from './ui/controls.js';
 
 function commitTurn() {
   advanceTurn();
+  playTurnTick();
   if (sceneRef.current) sceneRef.current.syncTurnState(simState);
   syncAllUI();
 }
