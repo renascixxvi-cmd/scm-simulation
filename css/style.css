@@ -499,3 +499,21 @@ td.num, th.num { text-align: right; }
   font-size: 11px;
   color: #1e40af;
 }
+
+/* Supply Chain Model Bypass Styling */
+.insp-tab.is-bypassed,
+.ct-tab.is-bypassed {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.fac-label.is-bypassed {
+  opacity: 0.45;
+  border-style: dashed;
+}
+tr.is-bypassed {
+  opacity: 0.52;
+}
+.badge-muted {
+  background: #e2e8f0;
+  color: #475569;
+}

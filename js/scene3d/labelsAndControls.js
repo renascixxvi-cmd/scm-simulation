@@ -1,6 +1,6 @@
 // 3D 플로팅 라벨, 컷어웨이 가시성, 야간 모드, 카메라 및 포인터 제어
-import { NODE_IDS, NODE_META } from '../config.js';
-import { simState, getPipeSum } from '../engine/simulation.js';
+import { NODE_IDS, NODE_META, getNodeDisplayMeta } from '../config.js';
+import { simState, getPipeSum, isNodeBypassed } from '../engine/simulation.js';
 import { getNodeBullwhip } from '../engine/kpi.js';
 const THREE = globalThis.THREE;
 
@@ -21,7 +21,7 @@ export const labelAndControlMethods = {
             el.style.willChange = 'transform';
             el.innerHTML = `
               <span class="fac-dot" style="background:${meta.color};"></span>
-              <span>${meta.code}. ${meta.short}</span>
+              <span class="l-title">${meta.code}. ${meta.short}</span>
               <span class="fac-sep">|</span>
               <span>OH <strong class="l-oh">0</strong></span>
               <span class="l-bo-wrap" style="display:none;">BO <strong class="l-bo">0</strong></span>
@@ -40,9 +40,11 @@ export const labelAndControlMethods = {
             // Cache child DOM references once (eliminates 60fps querySelector calls)
             this.facLabelRefs[id] = {
               el,
+              titleEl: el.querySelector('.l-title'),
               ohEl: el.querySelector('.l-oh'),
               boWrapEl: el.querySelector('.l-bo-wrap'),
               boEl: el.querySelector('.l-bo'),
+              lastTitle: null,
               lastOh: null,
               lastBo: null,
               lastDisplay: '',
@@ -171,6 +173,19 @@ export const labelAndControlMethods = {
             const ref = this.facLabelRefs[id];
             const n = state.nodes[id];
             if (!ref || !n) return;
+            const meta = getNodeDisplayMeta(id, state.modelId);
+            const titleText = `${meta.code}. ${meta.short}`;
+            if (ref.titleEl && ref.lastTitle !== titleText) {
+              ref.titleEl.textContent = titleText;
+              ref.lastTitle = titleText;
+            }
+            const bypassed = isNodeBypassed(id);
+            ref.el.classList.toggle('is-bypassed', bypassed);
+            if (this.exteriors[id]) {
+              this.exteriors[id].visible = !bypassed && (!state.focusedInteriorId || state.focusedInteriorId !== id);
+            }
+            if (this.ringMeshes[id]) this.ringMeshes[id].visible = !bypassed && !state.focusedInteriorId;
+            if (this.statusBeacons[id]) this.statusBeacons[id].mesh.visible = !bypassed && !state.focusedInteriorId;
             if (ref.lastOh !== n.oh) {
               ref.ohEl.textContent = n.oh;
               ref.lastOh = n.oh;

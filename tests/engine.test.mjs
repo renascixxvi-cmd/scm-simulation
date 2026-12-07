@@ -26,9 +26,11 @@ import {
 import {
   simState,
   initSim,
-  advanceTurn
+  advanceTurn,
+  applySupplyChainModel,
+  isNodeBypassed
 } from '../js/engine/simulation.js';
-import { NODE_IDS, DEMAND, LOST_SALES_UNIT_COST } from '../js/config.js';
+import { NODE_IDS, DEMAND, LOST_SALES_UNIT_COST, getNodeDisplayMeta } from '../js/config.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
 
 test('rng: mulberry32 is deterministic for the same seed and deriveProcessSeed is non-zero', () => {
@@ -193,4 +195,30 @@ test('snapshots: captureSnapshot and buildHistoryCsv produce valid outputs', () 
   assert.ok(csv.startsWith('\uFEFFTurn,Demand,'));
   const lines = csv.split('\r\n');
   assert.equal(lines.length, 3); // header + 2 turns
+});
+
+test('models: D2C model bypasses WHOLESALER with zero cost/OH and B2B enables processOpen', () => {
+  applySupplyChainModel('d2c');
+  assert.equal(simState.modelId, 'd2c');
+  assert.equal(isNodeBypassed('WHOLESALER'), true);
+  assert.equal(simState.posSharing, true);
+  assert.equal(getNodeDisplayMeta('DISTRIBUTOR', 'd2c').short, '풀필먼트 FC');
+
+  for (let i = 0; i < 15; i += 1) {
+    advanceTurn();
+  }
+  assert.equal(simState.nodes.WHOLESALER.oh, 0);
+  assert.equal(simState.nodes.WHOLESALER.backlog, 0);
+  assert.equal(simState.nodes.WHOLESALER.costAcc, 0);
+  assert.equal(simState.pipelines.DC_TO_WH.length, 0);
+  assert.ok(simState.nodes.RETAILER.fulfilledAcc > 0);
+
+  applySupplyChainModel('b2b_mto');
+  assert.equal(simState.facMetrics.processOpen, true);
+  assert.equal(isNodeBypassed('WHOLESALER'), false);
+
+  // Restore default traditional model
+  applySupplyChainModel('traditional');
+  assert.equal(simState.modelId, 'traditional');
+  assert.equal(simState.facMetrics.processOpen, false);
 });
