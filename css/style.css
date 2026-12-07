@@ -583,3 +583,191 @@ tr.is-bypassed {
   font-weight: 800;
   letter-spacing: 0.02em;
 }
+
+/* Industry & Node Role Guide Modal + Inspector Role Briefing Card */
+.role-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #334155;
+}
+.role-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.role-card-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.role-card-tag.is-muted {
+  background: #e2e8f0;
+  color: #475569;
+}
+.role-card-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  cursor: pointer;
+}
+.role-card-link:hover { text-decoration: underline; }
+.role-card-desc { margin: 0 0 5px; }
+.role-card-levers {
+  font-size: 11px;
+  color: #475569;
+}
+
+.modal-card-lg {
+  width: 680px;
+  max-width: 94vw;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.mgm-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.mgm-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.mgm-tab {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mgm-tab.active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+.mgm-cur-dot {
+  color: #10b981;
+  font-size: 10px;
+}
+.mgm-tab.active .mgm-cur-dot { color: #a7f3d0; }
+.mgm-body {
+  overflow-y: auto;
+  padding-right: 4px;
+  flex: 1;
+}
+.mgm-summary {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+.mgm-summary-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 14px;
+  color: #0f172a;
+}
+.mgm-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.mgm-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.mgm-meta-row {
+  font-size: 12px;
+  color: #334155;
+  margin-bottom: 4px;
+}
+.mgm-summary-desc {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #475569;
+}
+.mgm-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mgm-node-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.mgm-node-card.is-bypassed {
+  opacity: 0.62;
+  background: #f8fafc;
+}
+.mgm-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: #0f172a;
+}
+.mgm-node-role {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #334155;
+}
+.mgm-node-levers {
+  font-size: 11px;
+  color: #475569;
+}
+.mgm-node-levers span {
+  display: inline-block;
+  font-weight: 700;
+  color: #1d4ed8;
+  background: #eff6ff;
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-right: 4px;
+}
+.mgm-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #e2e8f0;
+  align-items: center;
+}
+.mgm-cur-note {
+  margin-right: auto;
+  font-size: 12px;
+  color: #059669;
+  font-weight: 600;
+}
