@@ -12,6 +12,7 @@ import {
   focusInterior
 } from './ui/dashboard.js';
 import { openFactoryStagePopover } from './ui/factoryStagePopover.js';
+import { openDcZonePopover } from './ui/dcZonePopover.js';
 import { bindEvents } from './ui/controls.js';
 
 function commitTurn() {
@@ -28,7 +29,8 @@ window.addEventListener('DOMContentLoaded', () => {
     sceneRef.current = new SupplyChain3D(getEl('canvas-3d'), {
       selectNode,
       focusInterior,
-      selectFactoryStage: openFactoryStagePopover
+      selectFactoryStage: openFactoryStagePopover,
+      selectDcZone: openDcZonePopover
     });
     sceneRef.current.syncTurnState(simState);
   } catch (err) {

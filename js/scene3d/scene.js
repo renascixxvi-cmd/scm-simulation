@@ -9,6 +9,7 @@ import { materialMethods } from './materials.js';
 import { siteAndExteriorMethods } from './siteAndExteriors.js';
 import { interiorMethods } from './interiors.js';
 import { factoryInteriorMethods } from './factoryInterior.js';
+import { dcInteriorMethods } from './dcInterior.js';
 import { nodeIndustryInteriorMethods } from './nodeIndustryInteriors.js';
 import { modelTheme3dMethods } from './modelTheme3d.js';
 import { labelAndControlMethods } from './labelsAndControls.js';
@@ -24,6 +25,7 @@ export class SupplyChain3D {
           this._selectNode = hooks.selectNode;
           this._focusInterior = hooks.focusInterior;
           this._selectFactoryStage = hooks.selectFactoryStage;
+          this._selectDcZone = hooks.selectDcZone;
           this.canvas = canvas;
           this.scene = new THREE.Scene();
           this.scene.background = new THREE.Color(0xf1f5f9);
@@ -348,6 +350,7 @@ export class SupplyChain3D {
           this.cacheRouteMetrics(state);
           this.applyCutawayVisibility();
           this.applyModelTheme3D(state);
+          this.syncDcVisualState(state);
           this.syncAllNodeIndustryInteriors(state);
           this.syncDynamicInteriorStocks(state);
         }
@@ -710,27 +713,7 @@ export class SupplyChain3D {
           }
 
           if (this.interiors.DISTRIBUTOR && this.interiors.DISTRIBUTOR.visible) {
-            const cd = simState.dcMetrics.crossDockRate;
-            const visBoxes = Math.max(2, Math.round(2 + (cd / 100) * 10));
-            const sSpeed = 0.22 + (cd / 100) * 0.45;
-            this.anim.dcSorterBoxes.forEach((b, idx) => {
-              b.mesh.visible = idx < visBoxes;
-              const u = (b.phase + timeSec * sSpeed * Math.max(0.5, runMult)) % 1;
-              b.mesh.position.z = -1.9 + u * 3.8;
-            });
-            // AS/RS Stacker Crane Z-travel + Y-lift motion (inversely active with Cross-Docking rate)
-            if (this.anim.dcStacker) {
-              const storageAct = Math.max(0.25, 1.0 - (cd / 130));
-              const stT = timeSec * 0.9 * storageAct * Math.max(0.5, runMult);
-              this.anim.dcStacker.group.position.z = -0.3 + Math.sin(stT) * 1.35;
-              this.anim.dcStacker.carriage.position.y = 0.55 + (0.5 + 0.5 * Math.cos(stT * 1.7)) * 1.15;
-              this.anim.dcStacker.box.visible = Math.cos(stT) > -0.2;
-            }
-            this.anim.dcAgvs.forEach((a) => {
-              const zPos = Math.sin(timeSec * 1.3 + a.phase * Math.PI * 2) * 1.6;
-              a.mesh.position.z = zPos;
-              a.parcel.visible = Math.cos(timeSec * 1.3 + a.phase * Math.PI * 2) > 0;
-            });
+            this.animateDcInterior(simState, timeSec, dt, runMult);
           }
 
           if (this.interiors.WHOLESALER && this.interiors.WHOLESALER.visible) {
@@ -837,6 +820,7 @@ Object.assign(
   siteAndExteriorMethods,
   interiorMethods,
   factoryInteriorMethods,
+  dcInteriorMethods,
   nodeIndustryInteriorMethods,
   modelTheme3dMethods,
   labelAndControlMethods
