@@ -37,6 +37,8 @@ export const DEFAULT_RUN = {
   running: false,
   speed: 1,
   mode: 'OBSERVE',
+  modelId: 'traditional',
+  bypassNodes: [],
   scenario: 'stable',
   seed: DEMAND_RANDOM.seed,
   demandCV: DEMAND_RANDOM.cv,
@@ -271,3 +273,139 @@ export const UI = {
   maxFrameDt: 0.1,
   toastMs: 2200
 };
+
+// 업종별 공급망 모델 프리셋. traditional은 기존 5단계 기본값과 완전히 동일합니다.
+export const DEFAULT_MODEL_ID = 'traditional';
+
+export const SUPPLY_CHAIN_MODELS = {
+  traditional: {
+    id: 'traditional',
+    name: '전통 제조·유통 (5단계)',
+    shortName: '전통 5단계',
+    description: '1차 공급자 → 공장 → 물류센터(DC) → 도매상 → 소매상 기본 5단계 구조',
+    bypassNodes: [],
+    labels: {},
+    run: { posSharing: false, processOpen: false },
+    metrics: {},
+    nodes: {}
+  },
+  d2c: {
+    id: 'd2c',
+    name: 'D2C 이커머스 (4단계 직배송)',
+    shortName: 'D2C 4단계',
+    description: '도매상을 제거하고 풀필먼트(FC)에서 온라인 스토어/소비자로 직배송',
+    bypassNodes: ['WHOLESALER'],
+    labels: {
+      SUPPLIER:    { short: '원부자재 공급', name: '01. 원부자재 공급사' },
+      FACTORY:     { short: '제조 공장',     name: '02. 제조 공장 (OEM)' },
+      DISTRIBUTOR: { short: '풀필먼트 FC',   name: '03. 풀필먼트 센터 (FC)' },
+      WHOLESALER:  { short: '도매 (바이패스)', name: '04. 도매상 (직배송 생략)' },
+      RETAILER:    { short: '온라인 스토어', name: '05. D2C 온라인 스토어' }
+    },
+    run: { posSharing: true, processOpen: false },
+    metrics: {
+      dc: { crossDockRate: 55 },
+      ret: { onlineShare: 90, lostSalesRate: 60 }
+    },
+    nodes: {
+      DISTRIBUTOR: { plannedLT: 1, safetyStock: 45, batchSize: 15 },
+      RETAILER:    { plannedLT: 1, safetyStock: 30, batchSize: 10, holdCost: 0.5 }
+    }
+  },
+  coldchain: {
+    id: 'coldchain',
+    name: '신선·콜드체인 (초단기 고회전)',
+    shortName: '콜드체인',
+    description: '짧은 리드타임, 높은 냉장 보관/폐기 비용, 결품 시 높은 고객 이탈률',
+    bypassNodes: [],
+    labels: {
+      SUPPLIER:    { short: '산지·원물',     name: '01. 산지·원물 농가' },
+      FACTORY:     { short: '전처리·가공',   name: '02. 신선 전처리·가공센터' },
+      DISTRIBUTOR: { short: '저온 허브',     name: '03. 콜드체인 저온 허브' },
+      WHOLESALER:  { short: '지역 거점',     name: '04. 지역 냉장 거점' },
+      RETAILER:    { short: '마트·새벽배송', name: '05. 마트·새벽배송 스토어' }
+    },
+    run: { posSharing: true, processOpen: false },
+    metrics: {
+      dc: { crossDockRate: 65 },
+      ret: { onlineShare: 55, lostSalesRate: 80 }
+    },
+    nodes: {
+      SUPPLIER:    { plannedLT: 1, safetyStock: 35, batchSize: 20, holdCost: 1.0, boCost: 3.0 },
+      FACTORY:     { plannedLT: 1, safetyStock: 30, batchSize: 20, holdCost: 1.2, boCost: 3.5 },
+      DISTRIBUTOR: { plannedLT: 1, safetyStock: 25, batchSize: 10, holdCost: 1.4, boCost: 3.5 },
+      WHOLESALER:  { plannedLT: 1, safetyStock: 20, batchSize: 10, holdCost: 1.4, boCost: 4.0 },
+      RETAILER:    { plannedLT: 1, safetyStock: 20, batchSize: 10, holdCost: 1.6, boCost: 4.5 }
+    }
+  },
+  b2b_mto: {
+    id: 'b2b_mto',
+    name: 'B2B 정밀제조·MTO (반도체/부품)',
+    shortName: 'B2B 제조',
+    description: '긴 리드타임, 큰 MOQ·로트, 5공정 오픈 모드 기본 활성, 높은 납기 지연 페널티',
+    bypassNodes: [],
+    labels: {
+      SUPPLIER:    { short: '소재 공급사',   name: '01. 핵심 소재 공급사' },
+      FACTORY:     { short: '정밀 공장',     name: '02. 정밀 제조·조립 공장' },
+      DISTRIBUTOR: { short: '출하 허브',     name: '03. 글로벌 출하 허브' },
+      WHOLESALER:  { short: 'B2B 파트너',    name: '04. B2B 총판·파트너' },
+      RETAILER:    { short: 'B2B 고객사',    name: '05. 최종 B2B 고객사' }
+    },
+    run: { posSharing: false, processOpen: true },
+    metrics: {
+      sup: { moq: 60 },
+      ret: { onlineShare: 10, lostSalesRate: 5 }
+    },
+    nodes: {
+      SUPPLIER:    { plannedLT: 3, safetyStock: 90, batchSize: 60, holdCost: 0.5, boCost: 4.0 },
+      FACTORY:     { plannedLT: 3, safetyStock: 80, batchSize: 50, holdCost: 0.8, boCost: 5.0 },
+      DISTRIBUTOR: { plannedLT: 2, safetyStock: 65, batchSize: 30, holdCost: 0.6, boCost: 4.5 },
+      WHOLESALER:  { plannedLT: 2, safetyStock: 50, batchSize: 25, holdCost: 0.6, boCost: 5.0 },
+      RETAILER:    { plannedLT: 2, safetyStock: 45, batchSize: 20, holdCost: 0.8, boCost: 6.5 }
+    }
+  },
+  global_import: {
+    id: 'global_import',
+    name: '글로벌 수입·리테일 (무역·통관)',
+    shortName: '글로벌 수입',
+    description: '긴 해외 운송·통관 리드타임, 대량 발주, 원자재/항만 교란 민감도 높음',
+    bypassNodes: [],
+    labels: {
+      SUPPLIER:    { short: '해외 벤더',     name: '01. 해외 제조 벤더' },
+      FACTORY:     { short: '보세·검수',     name: '02. 보세·통관 검수센터' },
+      DISTRIBUTOR: { short: '중앙 DC',       name: '03. 국내 중앙 물류센터' },
+      WHOLESALER:  { short: '지역 대리점',   name: '04. 지역 총판·대리점' },
+      RETAILER:    { short: '리테일 매장',   name: '05. 국내 리테일 매장' }
+    },
+    run: { posSharing: false, processOpen: false },
+    metrics: {
+      raw: { customsLT: 2, dailyCapa: 100 },
+      sup: { moq: 50 },
+      dc: { crossDockRate: 15 },
+      ret: { onlineShare: 35, lostSalesRate: 40 }
+    },
+    nodes: {
+      SUPPLIER:    { plannedLT: 4, safetyStock: 100, batchSize: 60 },
+      FACTORY:     { plannedLT: 2, safetyStock: 75,  batchSize: 40 },
+      DISTRIBUTOR: { plannedLT: 2, safetyStock: 70,  batchSize: 30 },
+      WHOLESALER:  { plannedLT: 2, safetyStock: 50,  batchSize: 20 },
+      RETAILER:    { plannedLT: 2, safetyStock: 45,  batchSize: 15 }
+    }
+  }
+};
+
+export function getSupplyChainModel(modelId) {
+  return SUPPLY_CHAIN_MODELS[modelId] || SUPPLY_CHAIN_MODELS[DEFAULT_MODEL_ID];
+}
+
+export function getNodeDisplayMeta(nodeId, modelId = DEFAULT_MODEL_ID) {
+  const base = NODE_META[nodeId];
+  if (!base) return null;
+  const model = getSupplyChainModel(modelId);
+  const override = (model.labels && model.labels[nodeId]) || {};
+  return {
+    ...base,
+    short: override.short || base.short,
+    name: override.name || base.name
+  };
+}

@@ -24,7 +24,8 @@ import {
   DISRUPTION,
   RAW,
   LEAD_TIME,
-  HISTORY_LIMIT
+  HISTORY_LIMIT,
+  getSupplyChainModel
 } from '../config.js';
 import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed, normalizeDemandCv } from './demand.js';
 import { mulberry32, deriveProcessSeed } from './rng.js';
@@ -159,7 +160,35 @@ function dispatchPacket(pipeKey, qty, turn, ltTurns) {
   });
 }
 
+export function isNodeBypassed(nodeId) {
+  return Array.isArray(simState.bypassNodes) && simState.bypassNodes.includes(nodeId);
+}
+
+export function applySupplyChainModel(modelId) {
+  const model = getSupplyChainModel(modelId);
+  simState.modelId = model.id;
+  simState.bypassNodes = [...(model.bypassNodes || [])];
+
+  // Reset metrics to base defaults, then apply model-specific overrides
+  Object.assign(simState.rawMetrics, INITIAL_RAW_METRICS, (model.metrics && model.metrics.raw) || {});
+  Object.assign(simState.supMetrics, INITIAL_SUP_METRICS, (model.metrics && model.metrics.sup) || {});
+  Object.assign(simState.dcMetrics, INITIAL_DC_METRICS, (model.metrics && model.metrics.dc) || {});
+  Object.assign(simState.whMetrics, INITIAL_WH_METRICS, (model.metrics && model.metrics.wh) || {});
+  Object.assign(simState.retMetrics, INITIAL_RET_METRICS, (model.metrics && model.metrics.ret) || {});
+
+  simState.posSharing = Boolean(model.run && model.run.posSharing);
+  simState.facMetrics.processOpen = Boolean(model.run && model.run.processOpen);
+
+  initSim(false);
+  if (isNodeBypassed(simState.selectedNodeId)) {
+    simState.selectedNodeId = 'DISTRIBUTOR';
+  }
+  return model;
+}
+
 export function initSim(preserveSettings = true) {
+  const model = getSupplyChainModel(simState.modelId);
+  simState.bypassNodes = [...(model.bypassNodes || [])];
   const prevCfg = {};
   if (preserveSettings && Object.keys(simState.nodes).length > 0) {
     NODE_IDS.forEach((id) => {
@@ -179,23 +208,25 @@ export function initSim(preserveSettings = true) {
   simState.totalCost = 0;
 
   NODE_IDS.forEach((id) => {
-    const defaults = DEFAULT_NODE_CONFIG[id];
+    const modelNode = (model.nodes && model.nodes[id]) || {};
+    const defaults = { ...DEFAULT_NODE_CONFIG[id], ...modelNode };
     const kept = prevCfg[id] || defaults;
+    const bypassed = isNodeBypassed(id);
     simState.nodes[id] = {
       id,
-      oh: defaults.initOH,
+      oh: bypassed ? 0 : defaults.initOH,
       backlog: 0,
-      plannedLT: kept.plannedLT,
-      actualLT: kept.plannedLT,
-      safetyStock: kept.safetyStock,
+      plannedLT: bypassed ? 0 : kept.plannedLT,
+      actualLT: bypassed ? 0 : kept.plannedLT,
+      safetyStock: bypassed ? 0 : kept.safetyStock,
       batchSize: kept.batchSize,
       trackOO: kept.trackOO,
-      holdCost: defaults.holdCost,
-      boCost: defaults.boCost,
-      lastOrder: RESET.flowQty,
-      lastIncomingOrder: RESET.flowQty,
-      lastShipped: RESET.flowQty,
-      lastArrived: RESET.flowQty,
+      holdCost: bypassed ? 0 : defaults.holdCost,
+      boCost: bypassed ? 0 : defaults.boCost,
+      lastOrder: bypassed ? 0 : RESET.flowQty,
+      lastIncomingOrder: bypassed ? 0 : RESET.flowQty,
+      lastShipped: bypassed ? 0 : RESET.flowQty,
+      lastArrived: bypassed ? 0 : RESET.flowQty,
       manualOrder: null,
       costAcc: 0,
       demandAcc: 0,
@@ -204,6 +235,9 @@ export function initSim(preserveSettings = true) {
   });
 
   simState.pipelines = createWarmupPipelines();
+  if (isNodeBypassed('WHOLESALER')) {
+    simState.pipelines.DC_TO_WH = [];
+  }
 
   simState.rawMetrics.pendingQueue = 0;
   simState.rawMetrics.lastRequested = RESET.flowQty;
@@ -344,32 +378,45 @@ export function advanceTurn() {
     });
   }
 
+  const whBypassed = isNodeBypassed('WHOLESALER');
   const retOrder = computeOrder(ret, demand);
   ret.lastOrder = retOrder;
 
-  wh.lastIncomingOrder = retOrder;
-  wh.demandAcc += retOrder;
-  const whNeed = retOrder + wh.backlog;
-  const whShip = Math.min(wh.oh, whNeed);
-  wh.oh -= whShip;
-  wh.backlog = whNeed - whShip;
-  wh.lastShipped = whShip;
-  wh.fulfilledAcc += Math.min(retOrder, whShip);
-  dispatchPacket('WH_TO_RET', whShip, t, wh.plannedLT);
-
-  const wm = simState.whMetrics;
-  wm.accumDemand += retOrder;
   let whOrder = 0;
-  if (t % wm.reviewPeriod === 0) {
-    const avgD = wm.accumDemand / wm.reviewPeriod;
-    whOrder = computeOrder(wh, avgD, wm.reviewPeriod - 1);
+  const wm = simState.whMetrics;
+  if (whBypassed) {
+    // D2C 직배송 모드: 도매상 생략(Pass-through) — 소매 발주가 풀필먼트(DC)로 직접 전달
+    wh.oh = 0;
+    wh.backlog = 0;
+    wh.lastIncomingOrder = retOrder;
+    wh.lastOrder = retOrder;
+    whOrder = retOrder;
     wm.accumDemand = 0;
-    wm.lastOrderBatch = whOrder;
+    wm.lastOrderBatch = retOrder;
+    wm.activityMult = WH_ACTIVITY.idle;
+  } else {
+    wh.lastIncomingOrder = retOrder;
+    wh.demandAcc += retOrder;
+    const whNeed = retOrder + wh.backlog;
+    const whShip = Math.min(wh.oh, whNeed);
+    wh.oh -= whShip;
+    wh.backlog = whNeed - whShip;
+    wh.lastShipped = whShip;
+    wh.fulfilledAcc += Math.min(retOrder, whShip);
+    dispatchPacket('WH_TO_RET', whShip, t, wh.plannedLT);
+
+    wm.accumDemand += retOrder;
+    if (t % wm.reviewPeriod === 0) {
+      const avgD = wm.accumDemand / wm.reviewPeriod;
+      whOrder = computeOrder(wh, avgD, wm.reviewPeriod - 1);
+      wm.accumDemand = 0;
+      wm.lastOrderBatch = whOrder;
+    }
+    wh.lastOrder = whOrder;
+    wm.activityMult = whArr > WH_ACTIVITY.busyArrivalQty
+      ? WH_ACTIVITY.busy
+      : (whOrder > 0 ? WH_ACTIVITY.ordering : WH_ACTIVITY.idle);
   }
-  wh.lastOrder = whOrder;
-  wm.activityMult = whArr > WH_ACTIVITY.busyArrivalQty
-    ? WH_ACTIVITY.busy
-    : (whOrder > 0 ? WH_ACTIVITY.ordering : WH_ACTIVITY.idle);
 
   dc.lastIncomingOrder = whOrder;
   dc.demandAcc += whOrder;
@@ -383,11 +430,16 @@ export function advanceTurn() {
   dc.backlog = dcNeed - dcTotalShip;
   dc.lastShipped = dcTotalShip;
   dc.fulfilledAcc += Math.min(whOrder, dcTotalShip);
+  const dcOutPipe = whBypassed ? 'WH_TO_RET' : 'DC_TO_WH';
   if (dcCrossShip > 0) {
-    dispatchPacket('DC_TO_WH', dcCrossShip, t, Math.max(LEAD_TIME.minTurns, dc.plannedLT - DC.crossDockLtSaved));
+    dispatchPacket(dcOutPipe, dcCrossShip, t, Math.max(LEAD_TIME.minTurns, dc.plannedLT - DC.crossDockLtSaved));
   }
   if (dcStorageShip > 0) {
-    dispatchPacket('DC_TO_WH', dcStorageShip, t, dc.plannedLT);
+    dispatchPacket(dcOutPipe, dcStorageShip, t, dc.plannedLT);
+  }
+  if (whBypassed) {
+    wh.lastShipped = dcTotalShip;
+    wh.lastArrived = dcTotalShip;
   }
   const dcBufMult = Math.max(DC.bufferFloor, 1 - cdPct * DC.bufferCrossDockWeight);
   simState.dcMetrics.effectiveBuffer = Math.round(dc.safetyStock * dcBufMult);

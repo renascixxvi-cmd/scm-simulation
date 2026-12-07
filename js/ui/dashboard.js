@@ -1,8 +1,8 @@
 // 상단 바, 우측 인스펙터, 전체 요약(CT), 컷어웨이 카드.
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
-import { NODE_IDS, NODE_META } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived } from '../engine/simulation.js';
+import { NODE_IDS, NODE_META, getNodeDisplayMeta } from '../config.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, isNodeBypassed } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
@@ -413,9 +413,53 @@ export function applyProcessOpen(open) {
   syncAllUI();
 }
 
+function syncModelChrome() {
+  const selModel = getEl('sel-model');
+  if (selModel && selModel.value !== simState.modelId) {
+    selModel.value = simState.modelId;
+  }
+  (uiCache.inspTabEls || []).forEach((btn) => {
+    const id = btn.dataset.node;
+    const meta = getNodeDisplayMeta(id, simState.modelId);
+    if (!meta) return;
+    const bypassed = isNodeBypassed(id);
+    const shortLabel = meta.short.split(' ')[0];
+    btn.textContent = `${meta.code} ${shortLabel}`;
+    btn.classList.toggle('is-bypassed', bypassed);
+    btn.title = bypassed ? `${meta.name} (현재 모델에서 직배송 생략됨)` : meta.name;
+  });
+  (uiCache.ctTabEls || []).forEach((btn) => {
+    const id = btn.dataset.ct;
+    if (!NODE_META[id]) return;
+    const meta = getNodeDisplayMeta(id, simState.modelId);
+    const bypassed = isNodeBypassed(id);
+    btn.textContent = `${meta.code}. ${meta.short}`;
+    btn.classList.toggle('is-bypassed', bypassed);
+  });
+  // Update inspector selected node title & overview matrix node names
+  const activeMeta = getNodeDisplayMeta(simState.selectedNodeId, simState.modelId);
+  if (activeMeta) {
+    setText('insp-node-name', activeMeta.name);
+  }
+  NODE_IDS.forEach((id) => {
+    const row = uiCache.overviewRows && uiCache.overviewRows[id];
+    if (!row) return;
+    const meta = getNodeDisplayMeta(id, simState.modelId);
+    const bypassed = isNodeBypassed(id);
+    const nameCell = row.tr.querySelector('td:first-child');
+    if (nameCell) nameCell.innerHTML = `<strong>${meta.name}</strong>`;
+    row.tr.classList.toggle('is-bypassed', bypassed);
+    if (bypassed && row.badge) {
+      row.badge.className = 'badge badge-muted';
+      row.badge.textContent = '직배송 생략';
+    }
+  });
+}
+
 export function syncAllUI() {
   // 1. Always sync Top Header (always visible)
   setText('hdr-turn', `TURN ${simState.turn}`);
+  syncModelChrome();
   syncDemandHeaderChrome();
   setText('btn-play', simState.running ? '일시정지' : '재생');
   setChecked('chk-pos', simState.posSharing);

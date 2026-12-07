@@ -1,6 +1,6 @@
 // 시나리오 KPI 스냅샷 저장·비교 및 턴 이력 CSV 내보내기
 
-import { NODE_IDS } from '../config.js';
+import { NODE_IDS, getSupplyChainModel } from '../config.js';
 import { simState, getNodeBWE } from '../engine/simulation.js';
 import { formatFillRate, formatBullwhip } from '../engine/kpi.js';
 import { getEl, showToast } from './dom.js';
@@ -21,6 +21,7 @@ export function captureSnapshot(state = simState) {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     savedAt: new Date().toLocaleTimeString('ko-KR', { hour12: false }),
     turn: state.turn,
+    model: getSupplyChainModel(state.modelId).shortName,
     scenario: SCENARIO_LABELS[state.scenario] || state.scenario,
     seed: state.seed,
     dist: state.demandDist === 'poisson' ? '포아송' : `정규(${Number(state.demandCV).toFixed(2)})`,
@@ -106,7 +107,7 @@ function renderSnapshots(list) {
   tbody.innerHTML = list.map((s, idx) => `
     <tr>
       <td>#${list.length - idx} <span style="color:#64748b; font-size:11px;">${s.savedAt}</span></td>
-      <td>${s.scenario} / ${s.dist}</td>
+      <td>${s.model ? `[${s.model}] ` : ''}${s.scenario} / ${s.dist}</td>
       <td>${s.flags}</td>
       <td class="num">${s.turn}</td>
       <td class="num">$${s.totalCost.toLocaleString()}</td>

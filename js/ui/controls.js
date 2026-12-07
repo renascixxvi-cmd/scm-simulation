@@ -1,6 +1,6 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
-import { simState, initSim, syncFactoryDerived } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived, applySupplyChainModel, isNodeBypassed } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -86,6 +86,21 @@ export function bindEvents(commitTurn) {
   getEl('sel-speed').addEventListener('change', (e) => {
     simState.speed = Number(e.target.value);
   });
+  const selModel = getEl('sel-model');
+  if (selModel) {
+    selModel.addEventListener('change', (e) => {
+      const model = applySupplyChainModel(e.target.value);
+      if (simState.focusedInteriorId && isNodeBypassed(simState.focusedInteriorId)) {
+        exitInterior();
+      }
+      if (sceneRef.current) {
+        sceneRef.current.syncTurnState(simState);
+        sceneRef.current.applyCutawayVisibility();
+      }
+      syncAllUI();
+      showToast(`공급망 모델 전환: ${model.name}`);
+    });
+  }
   getEl('sel-scenario').addEventListener('change', (e) => {
     simState.scenario = e.target.value;
     showToast(`수요 시나리오 변경: ${e.target.options[e.target.selectedIndex].text}`);
