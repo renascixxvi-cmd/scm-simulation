@@ -3,7 +3,7 @@
 
 import { NODE_IDS, NODE_META } from '../config.js';
 import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, recalcFactoryOEE } from '../engine/simulation.js';
-import { formatFillRate, formatSupplierOtif, formatDcOccupancy } from '../engine/kpi.js';
+import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
 import { redrawVisibleCharts } from './charts.js';
@@ -328,7 +328,7 @@ export function initOverviewMatrixRows() {
             <td class="num m-oo">0 EA</td>
             <td class="num m-ip">0 EA</td>
             <td class="num m-alt">2턴</td>
-            <td class="num m-bwe">1.0x</td>
+            <td class="num m-bwe">—</td>
             <td class="num m-cost">$0</td>
             <td class="num">
               <div class="action-cell">
@@ -415,7 +415,7 @@ export function syncAllUI() {
 function sync3DInspectorUI(fillRate, supBwe) {
   setText('hud-cost', `$${Math.round(simState.totalCost).toLocaleString()}`);
   setText('hud-fill', `${fillRate}%`);
-  setText('hud-bwe', `${supBwe.toFixed(1)}x`);
+  setText('hud-bwe', formatBullwhip(supBwe));
 
   const sel = simState.nodes[simState.selectedNodeId];
   if (uiCache.inspTabEls) uiCache.inspTabEls.forEach((b) => b.classList.toggle('active', b.dataset.node === sel.id));
@@ -476,7 +476,7 @@ function syncControlTowerUI(fillRate, supBwe) {
   if (sub === 'OVERVIEW') {
     setText('ct-ov-cost', `$${Math.round(simState.totalCost).toLocaleString()}`);
     setText('ct-ov-fill', `${fillRate}%`);
-    setText('ct-ov-bwe', `${supBwe.toFixed(1)}x`);
+    setText('ct-ov-bwe', formatBullwhip(supBwe));
     setText('ct-ov-oee', `${simState.facMetrics.oee}%`);
     setText('ct-ov-lost', `$${Math.round(simState.retMetrics.lostSalesCostAcc).toLocaleString()}`);
     const demandCard = formatDemandCard();
@@ -513,7 +513,7 @@ function syncControlTowerUI(fillRate, supBwe) {
       const altTxt = `${n.actualLT}턴`;
       if (row.alt.textContent !== altTxt) row.alt.textContent = altTxt;
 
-      const bweTxt = `${getNodeBWE(id).toFixed(1)}x`;
+      const bweTxt = formatBullwhip(getNodeBWE(id));
       if (row.bwe.textContent !== bweTxt) row.bwe.textContent = bweTxt;
 
       const costTxt = `$${Math.round(n.costAcc).toLocaleString()}`;

@@ -3,6 +3,7 @@
 
 // 목표 재고위치 = 수요추정 × (계획 리드타임 + 추가 리드타임) + 안전재고 × 배수
 // 발주량 = 목표 − (보유 + 운송중 − 미납). 0 미만은 0으로 두고, 배치 크기 배수로 올립니다.
+// onHand·backlog를 넘기면 그 값으로 재고위치를 만듭니다. 생략하면 노드의 oh·미납입니다.
 // POS 공유가 켜지면 수요추정은 관측 수요 대신 forecastDemand를 씁니다.
 // PLAY 모드에서 선택한 단계의 수동 발주는 이 식을 한 턴만 대체하고 비웁니다.
 export function computeOrderUpTo(node, observedDemand, {
@@ -11,7 +12,9 @@ export function computeOrderUpTo(node, observedDemand, {
   safetyMultiplier = 1.0,
   mode,
   selectedNodeId,
-  onOrderQty
+  onOrderQty,
+  onHand = null,
+  backlog = null
 } = {}) {
   if (mode === 'PLAY' && selectedNodeId === node.id && node.manualOrder !== null) {
     const manual = Math.max(0, Math.round(node.manualOrder));
@@ -21,7 +24,9 @@ export function computeOrderUpTo(node, observedDemand, {
   const demandEstimate = forecastDemand !== null ? forecastDemand : observedDemand;
   const effectiveSafety = Math.round(node.safetyStock * safetyMultiplier);
   const targetPosition = demandEstimate * (node.plannedLT + extraLeadTime) + effectiveSafety;
-  const inventoryPosition = node.oh + onOrderQty - node.backlog;
+  const held = onHand == null ? node.oh : onHand;
+  const owed = backlog == null ? node.backlog : backlog;
+  const inventoryPosition = held + onOrderQty - owed;
   let raw = Math.max(0, Math.round(targetPosition - inventoryPosition));
   if (raw > 0 && node.batchSize > 1) {
     raw = Math.ceil(raw / node.batchSize) * node.batchSize;

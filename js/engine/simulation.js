@@ -210,8 +210,8 @@ export function initSim(preserveSettings = true) {
   simState.supMetrics.lastBatchSurge = 0;
 
   simState.facMetrics.overtimeCostAcc = 0;
-  simState.facMetrics.rmStock = RESET.factoryRmStock;
-  simState.facMetrics.wip = RESET.factoryWip;
+  simState.facMetrics.rmStock = INITIAL_FAC_METRICS.rmStock;
+  simState.facMetrics.wip = INITIAL_FAC_METRICS.wip;
   simState.facMetrics.lastProd = RESET.factoryLastProd;
   simState.facMetrics.starvationLast = 0;
   simState.facMetrics.starvationAcc = 0;
@@ -318,14 +318,16 @@ export function advanceTurn() {
     ? (demand * POS_FORECAST.demandWeight + simState.baseDemand * POS_FORECAST.baseWeight)
     : null;
 
-  function computeOrder(node, observedD, extraLT = 0, ssMult = 1.0) {
+  function computeOrder(node, observedD, extraLT = 0, ssMult = 1.0, stock = null) {
     return computeOrderUpTo(node, observedD, {
       forecastDemand: forecastD,
       extraLeadTime: extraLT,
       safetyMultiplier: ssMult,
       mode: simState.mode,
       selectedNodeId: simState.selectedNodeId,
-      onOrderQty: node.trackOO ? getNodeOO(node.id) : 0
+      onOrderQty: node.trackOO ? getNodeOO(node.id) : 0,
+      onHand: stock ? stock.onHand : null,
+      backlog: stock ? stock.backlog : null
     });
   }
 
@@ -417,8 +419,14 @@ export function advanceTurn() {
     fac.costAcc += otCost;
   }
 
-  // 공장의 원자재 발주. order-up-to는 이 노드의 oh를 보유로 보므로, 공장에서는 완제품 재고입니다.
-  let facRmOrder = computeOrder(fac, dcOrder || simState.baseDemand);
+  // 원자재 발주. 보유는 완제품 oh가 아니라 원자재 rmStock입니다.
+  // 재고위치 = rmStock + 운송 중 원자재(SUP_TO_FAC). trackOO가 꺼지면 운송 중은 포함하지 않습니다.
+  // 완제품 미납은 여기서 빼지 않습니다. 그 수량은 생산 목표에만 있고, 원자재 부족이 아닙니다.
+  // 목표 재고, 배치, MOQ, 수동 발주는 다른 단계의 order-up-to와 같습니다.
+  let facRmOrder = computeOrder(fac, dcOrder || simState.baseDemand, 0, 1, {
+    onHand: fm.rmStock,
+    backlog: 0
+  });
   facRmOrder = roundUpToMoq(facRmOrder, simState.supMetrics.moq);
   fac.lastOrder = facRmOrder;
 

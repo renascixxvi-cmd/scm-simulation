@@ -88,8 +88,9 @@ export const INITIAL_SUP_METRICS = {
   lastBatchSurge: 0
 };
 
-// rmStock 90, wip 24, oee 76.95는 선언값입니다.
-// initSim()이 첫 화면 전에 rmStock 100, wip 20으로 덮고 OEE를 다시 계산합니다.
+// rmStock·wip의 시작값은 이 객체뿐입니다. initSim 리셋도 이 값을 다시 넣습니다.
+// OEE와 유효 능력은 여기서 고르지 않고, 로트 크기로 다시 계산합니다.
+// 아래 oee 76.95는 셋업 손실을 빼기 전의 참고값입니다.
 export const INITIAL_FAC_METRICS = {
   designCapa: 110,
   baseA: 90,
@@ -138,8 +139,6 @@ export const INITIAL_RET_METRICS = {
 // initSim()이 누적값을 되돌릴 때 쓰는 숫자. 사용자가 건드린 레버(MOQ, LT 등)는 유지합니다.
 export const RESET = {
   flowQty: 40,
-  factoryRmStock: 100,
-  factoryWip: 20,
   factoryLastProd: 40,
   dcLastCrossDocked: 8,
   wholesalerActivity: 1.0
@@ -232,10 +231,9 @@ export const HISTORY_LIMIT = 40;
 export const BULLWHIP = {
   minSamples: 3,
   window: 24,
-  minDemandVariance: 1,
-  neutral: 1.0,
-  min: 0.5,
-  max: 18.0,
+  // 이 값 미만이면 수요 분산을 0으로 보고 비율을 만들지 않습니다.
+  // 1처럼 큰 기준은 조금만 흔들려도 비율을 숨기므로, 부동소수 잡음만 거릅니다.
+  minDemandVariance: 1e-9,
   decimals: 1
 };
 
