@@ -1,0 +1,465 @@
+// 3D 플로팅 라벨, 컷어웨이 가시성, 야간 모드, 카메라 및 포인터 제어
+import { NODE_IDS, NODE_META } from '../config.js';
+import { simState, getPipeSum } from '../engine/simulation.js';
+import { getNodeBullwhip } from '../engine/kpi.js';
+const THREE = globalThis.THREE;
+
+function getNodeBWE(id) {
+  return getNodeBullwhip(simState.history, id);
+}
+
+export const labelAndControlMethods = {
+  initLabels() {
+          const layer = document.getElementById('label-layer');
+          layer.innerHTML = '';
+          NODE_IDS.forEach((id) => {
+            const meta = NODE_META[id];
+            const el = document.createElement('div');
+            el.className = 'fac-label tabular';
+            el.style.left = '0px';
+            el.style.top = '0px';
+            el.style.willChange = 'transform';
+            el.innerHTML = `
+              <span class="fac-dot" style="background:${meta.color};"></span>
+              <span>${meta.code}. ${meta.short}</span>
+              <span class="fac-sep">|</span>
+              <span>OH <strong class="l-oh">0</strong></span>
+              <span class="l-bo-wrap" style="display:none;">BO <strong class="l-bo">0</strong></span>
+            `;
+            el.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this._selectNode(id);
+            });
+            el.addEventListener('dblclick', (e) => {
+              e.stopPropagation();
+              this._focusInterior(id);
+            });
+            layer.appendChild(el);
+            this.facLabelEls[id] = el;
+
+            // Cache child DOM references once (eliminates 60fps querySelector calls)
+            this.facLabelRefs[id] = {
+              el,
+              ohEl: el.querySelector('.l-oh'),
+              boWrapEl: el.querySelector('.l-bo-wrap'),
+              boEl: el.querySelector('.l-bo'),
+              lastOh: null,
+              lastBo: null,
+              lastDisplay: '',
+              lastX: NaN,
+              lastY: NaN
+            };
+
+            this.stationLabelRefs[id] = [];
+            Object.entries(this.stationAnchors[id] || {}).forEach(([, st]) => {
+              const sEl = document.createElement('div');
+              sEl.className = 'st-label';
+              sEl.textContent = st.label;
+              sEl.style.left = '0px';
+              sEl.style.top = '0px';
+              sEl.style.willChange = 'transform';
+              sEl.style.display = 'none';
+              layer.appendChild(sEl);
+              this.stationLabelRefs[id].push({
+                el: sEl,
+                baseLabel: st.label,
+                worldPos: new THREE.Vector3(
+                  st.pos.x + NODE_META[id].pos.x,
+                  st.pos.y,
+                  st.pos.z + NODE_META[id].pos.z
+                ),
+                lastDisplay: 'none',
+                lastX: NaN,
+                lastY: NaN
+              });
+            });
+          });
+
+          const tEl = document.createElement('div');
+          tEl.className = 'fac-label is-sub tabular';
+          tEl.style.left = '0px';
+          tEl.style.top = '0px';
+          tEl.style.willChange = 'transform';
+          tEl.innerHTML = `
+            <span class="fac-dot" style="background:#f59e0b;"></span>
+            <span>00. 원자재 조달 터미널</span>
+            <span class="fac-sep">|</span>
+            <span>게이트 <strong class="l-gate" style="color:#10b981;">OPEN</strong></span>
+          `;
+          tEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._selectNode('SUPPLIER');
+          });
+          tEl.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            this._focusInterior('RAW_TERMINAL');
+          });
+          layer.appendChild(tEl);
+          this.rawTerminalLabelEl = tEl;
+          this.rawTerminalLabelRef = {
+            el: tEl,
+            gateEl: tEl.querySelector('.l-gate'),
+            lastDisrupt: null,
+            lastDisplay: '',
+            lastX: NaN,
+            lastY: NaN
+          };
+
+          this.stationLabelRefs.RAW_TERMINAL = [];
+          Object.entries(this.stationAnchors.RAW_TERMINAL || {}).forEach(([, st]) => {
+            const sEl = document.createElement('div');
+            sEl.className = 'st-label';
+            sEl.textContent = st.label;
+            sEl.style.left = '0px';
+            sEl.style.top = '0px';
+            sEl.style.willChange = 'transform';
+            sEl.style.display = 'none';
+            layer.appendChild(sEl);
+            this.stationLabelRefs.RAW_TERMINAL.push({
+              el: sEl,
+              worldPos: new THREE.Vector3(
+                st.pos.x + this.rawTerminalPos.x,
+                st.pos.y,
+                st.pos.z + this.rawTerminalPos.z
+              ),
+              lastDisplay: 'none',
+              lastX: NaN,
+              lastY: NaN
+            });
+          });
+
+          const oEl = document.createElement('div');
+          oEl.className = 'fac-label is-sub tabular';
+          oEl.style.left = '0px';
+          oEl.style.top = '0px';
+          oEl.style.willChange = 'transform';
+          oEl.innerHTML = `
+            <span class="fac-dot" style="background:#0ea5e9;"></span>
+            <span>온라인 소비자 단지</span>
+            <span class="fac-sep">|</span>
+            <span>비중 <strong class="l-online">30%</strong></span>
+          `;
+          oEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this._selectNode('RETAILER');
+          });
+          layer.appendChild(oEl);
+          this.onlineLabelEl = oEl;
+          this.onlineLabelRef = {
+            el: oEl,
+            valEl: oEl.querySelector('.l-online'),
+            lastShare: null,
+            lastDisplay: '',
+            lastX: NaN,
+            lastY: NaN
+          };
+  },
+
+        // Update label text/badges only on turn or parameter change (not 60fps)
+  syncLabelData(state) {
+          NODE_IDS.forEach((id) => {
+            const ref = this.facLabelRefs[id];
+            const n = state.nodes[id];
+            if (!ref || !n) return;
+            if (ref.lastOh !== n.oh) {
+              ref.ohEl.textContent = n.oh;
+              ref.lastOh = n.oh;
+            }
+            if (ref.lastBo !== n.backlog) {
+              ref.boEl.textContent = n.backlog;
+              ref.boWrapEl.style.display = n.backlog > 0 ? 'inline-block' : 'none';
+              ref.el.classList.toggle('has-bo', n.backlog > 0);
+              ref.lastBo = n.backlog;
+            }
+          });
+          if (this.onlineLabelRef) {
+            const share = state.retMetrics.onlineShare;
+            if (this.onlineLabelRef.lastShare !== share) {
+              this.onlineLabelRef.valEl.textContent = `${share}%`;
+              this.onlineLabelRef.lastShare = share;
+            }
+          }
+          if (this.rawTerminalLabelRef && this.rawTerminalLabelRef.gateEl) {
+            const isDis = Boolean(state.disruption);
+            if (this.rawTerminalLabelRef.lastDisrupt !== isDis) {
+              this.rawTerminalLabelRef.gateEl.textContent = isDis ? '교란/통제' : 'OPEN';
+              this.rawTerminalLabelRef.gateEl.style.color = isDis ? '#ef4444' : '#10b981';
+              this.rawTerminalLabelRef.el.classList.toggle('has-bo', isDis);
+              this.rawTerminalLabelRef.lastDisrupt = isDis;
+            }
+          }
+  },
+
+  applyCutawayVisibility() {
+          const focused = simState.focusedInteriorId;
+          this.cutawayIds.forEach((id) => {
+            if (this.interiors[id]) this.interiors[id].visible = (focused === id);
+          });
+          this.posArcs.forEach((arc) => {
+            arc.visible = simState.posSharing && !focused;
+          });
+          if (this.rawTerminalGroup) {
+            this.rawTerminalGroup.visible = (!focused || focused === 'RAW_TERMINAL');
+          }
+          if (this.onlineHubGroup) {
+            this.onlineHubGroup.visible = !focused;
+          }
+          const onlinePct = simState.retMetrics.onlineShare;
+          this.onlineOrderArcs.forEach((a) => { a.mesh.visible = !focused && onlinePct >= a.minShare; });
+          this.onlineOrderPulses.forEach((p) => { p.mesh.visible = !focused && onlinePct >= p.minShare; });
+          this.onlineDroneArcs.forEach((a) => { a.mesh.visible = !focused && onlinePct >= a.minShare; });
+          this.onlineDrones.forEach((d) => { d.mesh.visible = !focused && onlinePct >= d.minShare; });
+          this.syncLabelData(simState);
+          this._labelsDirty = true;
+  },
+
+  setNightMode(isNight) {
+          const bgHex = isNight ? 0x0f172a : 0xf1f5f9;
+          this.scene.background.setHex(bgHex);
+          this.scene.fog.color.setHex(bgHex);
+          this.hemiLight.intensity = isNight ? 0.32 : 0.82;
+          this.dirLight.intensity = isNight ? 0.28 : 0.90;
+          if (this.gridMat) this.gridMat.opacity = isNight ? 0.22 : 0.72;
+
+          // Toggle ground light pools & lamp glow (no 15 PointLights overhead)
+          this.mats.lampGlow.opacity = isNight ? 0.85 : 0.0;
+          this.nightLampPools.forEach((pool) => { pool.visible = isNight; });
+          if (this.streetLampMat) this.streetLampMat.emissiveIntensity = isNight ? 2.6 : 0.4;
+
+          this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = isNight ? 1.95 : 0.35; });
+          this.onlineHubWindows.forEach((wm) => { wm.emissiveIntensity = isNight ? 1.85 : 0.35; });
+          if (this.onlineHubLight) this.onlineHubLight.intensity = isNight ? 1.15 : 0.0;
+          this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = isNight ? 2.8 : 0.3; });
+          this.truckBeamMats.forEach((bm) => { bm.opacity = isNight ? 0.26 : 0.0; });
+          this.pulseMats.forEach((pm) => {
+            pm.emissiveIntensity = isNight ? 2.6 : 0.85;
+            pm.color.setHex(isNight ? 0x60a5fa : 0x3b82f6);
+            pm.emissive.setHex(isNight ? 0x38bdf8 : 0x3b82f6);
+          });
+  },
+
+  focusNode(id) {
+          const pos = id === 'RAW_TERMINAL' ? this.rawTerminalPos : NODE_META[id].pos;
+          this.targetOrbit.target.set(pos.x, 0.8, pos.z);
+          this.targetOrbit.zoom = 3.15;
+          this.targetOrbit.phi = Math.PI * 0.27;
+  },
+
+  resetCamera() {
+          this.targetOrbit.target.set(0, 0, 1);
+          this.targetOrbit.zoom = 1.0;
+          this.targetOrbit.theta = Math.PI * 0.24;
+          this.targetOrbit.phi = Math.PI * 0.28;
+  },
+
+  bindPointerControls() {
+          let dragging = false, startX = 0, startY = 0, moved = false;
+
+          const pickNode = (e) => {
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(this.pointer, this.camera);
+            const hits = this.raycaster.intersectObjects(this.hitTargets, false);
+            return hits.length > 0 ? hits[0].object.userData.nodeId : null;
+          };
+
+          this.canvas.addEventListener('pointerdown', (e) => {
+            dragging = true; moved = false; startX = e.clientX; startY = e.clientY;
+          });
+          window.addEventListener('pointermove', (e) => {
+            if (dragging) {
+              const dx = e.clientX - startX; const dy = e.clientY - startY;
+              if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
+              startX = e.clientX; startY = e.clientY;
+              this.targetOrbit.theta -= dx * 0.006;
+              this.targetOrbit.phi = Math.max(0.28, Math.min(1.22, this.targetOrbit.phi - dy * 0.005));
+              return;
+            }
+            if (!simState.focusedInteriorId && e.target === this.canvas) {
+              const hitId = pickNode(e);
+              if (hitId !== this.hoveredNodeId) {
+                this.hoveredNodeId = hitId;
+                this.canvas.style.cursor = hitId ? 'pointer' : 'grab';
+              }
+            }
+          });
+          window.addEventListener('pointerup', () => { dragging = false; });
+          this.canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            this.targetOrbit.zoom = Math.max(0.65, Math.min(4.2, this.targetOrbit.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+          }, { passive: false });
+
+          this.canvas.addEventListener('click', (e) => {
+            if (moved) return;
+            const id = pickNode(e);
+            if (id) this._selectNode(id);
+          });
+          this.canvas.addEventListener('dblclick', (e) => {
+            const id = pickNode(e);
+            if (id) this._focusInterior(id);
+          });
+  },
+
+  handleResize() {
+          const w = this.canvas.parentElement.clientWidth || window.innerWidth;
+          const h = this.canvas.parentElement.clientHeight || window.innerHeight;
+          this.viewW = w;
+          this.viewH = Math.max(1, h);
+          this._labelsDirty = true;
+          this.renderer.setSize(w, h, false);
+          const aspect = w / this.viewH;
+          this.camera.left = -this.frustumBase * aspect * 0.5;
+          this.camera.right = this.frustumBase * aspect * 0.5;
+          this.camera.top = this.frustumBase * 0.5;
+          this.camera.bottom = -this.frustumBase * 0.5;
+          this.camera.updateProjectionMatrix();
+  },
+
+  updateLabels() {
+          const w = this.viewW || this.canvas.clientWidth;
+          const h = this.viewH || this.canvas.clientHeight;
+          const focused = simState.focusedInteriorId;
+          const v = this._projVec;
+          const dirty = this._labelsDirty;
+
+          // Update selection / hover CSS classes only when state changes
+          if (simState.selectedNodeId !== this._lastSelectedId || this.hoveredNodeId !== this._lastHoveredId) {
+            NODE_IDS.forEach((id) => {
+              const ref = this.facLabelRefs[id];
+              if (!ref) return;
+              ref.el.classList.toggle('selected', simState.selectedNodeId === id);
+              ref.el.classList.toggle('hovered', this.hoveredNodeId === id);
+            });
+            if (this.rawTerminalLabelRef) {
+              this.rawTerminalLabelRef.el.classList.toggle('hovered', this.hoveredNodeId === 'RAW_TERMINAL');
+            }
+            this._lastSelectedId = simState.selectedNodeId;
+            this._lastHoveredId = this.hoveredNodeId;
+          }
+
+          NODE_IDS.forEach((id) => {
+            const ref = this.facLabelRefs[id];
+            if (ref) {
+              const wantDisplay = focused ? 'none' : 'flex';
+              if (ref.lastDisplay !== wantDisplay) {
+                ref.el.style.display = wantDisplay;
+                ref.lastDisplay = wantDisplay;
+              }
+              if (!focused) {
+                const off = this.labelOffsets[id] || { dx: 0, y: 4.5, dz: 0 };
+                v.set(NODE_META[id].pos.x + off.dx, off.y, NODE_META[id].pos.z + off.dz).project(this.camera);
+                const sx = (v.x * 0.5 + 0.5) * w;
+                const sy = (-v.y * 0.5 + 0.5) * h;
+                if (dirty || Math.abs(sx - ref.lastX) > 0.25 || Math.abs(sy - ref.lastY) > 0.25) {
+                  ref.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                  ref.lastX = sx;
+                  ref.lastY = sy;
+                }
+              }
+            }
+
+            const stList = this.stationLabelRefs[id] || [];
+            const showStations = (focused === id);
+            for (let i = 0; i < stList.length; i++) {
+              const stRef = stList[i];
+              const wantStDisplay = showStations ? 'block' : 'none';
+              if (stRef.lastDisplay !== wantStDisplay) {
+                stRef.el.style.display = wantStDisplay;
+                stRef.lastDisplay = wantStDisplay;
+              }
+              if (showStations) {
+                if (id === 'FACTORY') {
+                  const fm = simState.facMetrics;
+                  const stage = (fm.stages || [])[i];
+                  let text = stRef.baseLabel || '';
+                  if (fm.processOpen && stage) {
+                    const flag = stage.downThisTurn
+                      ? '고장'
+                      : (fm.openBottleneckId === stage.id ? '병목' : '가동');
+                    const wipBit = stage.id === 'INPUT' ? '' : ` ${stage.wip}`;
+                    text = `${stage.name}${wipBit} ${flag}`;
+                  }
+                  if (stRef.el.textContent !== text) stRef.el.textContent = text;
+                  stRef.el.classList.toggle('is-down', Boolean(fm.processOpen && stage && stage.downThisTurn));
+                  stRef.el.classList.toggle(
+                    'is-bottleneck',
+                    Boolean(fm.processOpen && stage && !stage.downThisTurn && fm.openBottleneckId === stage.id)
+                  );
+                }
+                v.copy(stRef.worldPos).project(this.camera);
+                const sx = (v.x * 0.5 + 0.5) * w;
+                const sy = (-v.y * 0.5 + 0.5) * h;
+                if (dirty || Math.abs(sx - stRef.lastX) > 0.25 || Math.abs(sy - stRef.lastY) > 0.25) {
+                  stRef.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                  stRef.lastX = sx;
+                  stRef.lastY = sy;
+                }
+              }
+            }
+          });
+
+          if (this.rawTerminalLabelRef) {
+            const ref = this.rawTerminalLabelRef;
+            const wantDisplay = focused ? 'none' : 'flex';
+            if (ref.lastDisplay !== wantDisplay) {
+              ref.el.style.display = wantDisplay;
+              ref.lastDisplay = wantDisplay;
+            }
+            if (!focused) {
+              v.set(this.rawTerminalPos.x - 0.5, 4.2, this.rawTerminalPos.z + 0.4).project(this.camera);
+              const sx = (v.x * 0.5 + 0.5) * w;
+              const sy = (-v.y * 0.5 + 0.5) * h;
+              if (dirty || Math.abs(sx - ref.lastX) > 0.25 || Math.abs(sy - ref.lastY) > 0.25) {
+                ref.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                ref.lastX = sx;
+                ref.lastY = sy;
+              }
+            }
+          }
+
+          const rawStList = this.stationLabelRefs.RAW_TERMINAL || [];
+          const showRawStations = (focused === 'RAW_TERMINAL');
+          for (let i = 0; i < rawStList.length; i++) {
+            const stRef = rawStList[i];
+            const wantStDisplay = showRawStations ? 'block' : 'none';
+            if (stRef.lastDisplay !== wantStDisplay) {
+              stRef.el.style.display = wantStDisplay;
+              stRef.lastDisplay = wantStDisplay;
+            }
+            if (showRawStations) {
+              v.copy(stRef.worldPos).project(this.camera);
+              const sx = (v.x * 0.5 + 0.5) * w;
+              const sy = (-v.y * 0.5 + 0.5) * h;
+              if (dirty || Math.abs(sx - stRef.lastX) > 0.25 || Math.abs(sy - stRef.lastY) > 0.25) {
+                stRef.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                stRef.lastX = sx;
+                stRef.lastY = sy;
+              }
+            }
+          }
+
+          if (this.onlineLabelRef) {
+            const ref = this.onlineLabelRef;
+            const wantDisplay = focused ? 'none' : 'flex';
+            if (ref.lastDisplay !== wantDisplay) {
+              ref.el.style.display = wantDisplay;
+              ref.lastDisplay = wantDisplay;
+            }
+            if (!focused) {
+              v.set(this.onlineHubPos.x, 4.0, this.onlineHubPos.z + 0.6).project(this.camera);
+              const sx = (v.x * 0.5 + 0.5) * w;
+              const sy = (-v.y * 0.5 + 0.5) * h;
+              if (dirty || Math.abs(sx - ref.lastX) > 0.25 || Math.abs(sy - ref.lastY) > 0.25) {
+                ref.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
+                ref.lastX = sx;
+                ref.lastY = sy;
+              }
+            }
+          }
+
+          this._labelsDirty = false;
+  },
+
+        // Toggle visibility on pre-allocated mesh pools (zero allocations, zero dispose leaks)
+};

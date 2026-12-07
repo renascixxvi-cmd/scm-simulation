@@ -25,7 +25,7 @@
 ## 2. 기술 스택
 
 - **언어 / 런타임**: Vanilla JavaScript (ES Modules), HTML5, CSS3
-- **3D 렌더링**: Three.js `r128` (CDN 로드, `index.html`)
+- **3D 렌더링**: Three.js `r128` (로컬 벤더 `vendor/three.r128.min.js`)
 - **배포**: GitHub Pages (`main` 브랜치 루트 그대로 정적 서빙, 별도 빌드/번들러 없음)
 - **검증 환경**: Node.js (회귀 검증 스크립트 실행용), Python 또는 `npx serve` (로컬 정적 서버)
 
@@ -50,15 +50,26 @@ scm-simulation/
 │   │   ├── policies.js             # 발주 정책(order-up-to, MOQ, 결품 이탈/이월 분기)
 │   │   ├── kpi.js                  # 총비용, 충족률, 채찍효과(BWE), 공장 OEE 계산
 │   │   └── process.js              # 공장 공정 오픈 모드 (5공정 라인, 고장/수리, 불량)
-│   ├── scene3d/
-│   │   └── scene.js                # Three.js 3D 건물, 컷어웨이 내부 뷰, 트럭/지게차, 카메라
+│   ├── scene3d/                    # Three.js 3D 씬 (모듈 분리)
+│   │   ├── scene.js                # SupplyChain3D 오케스트레이터, 운송/렌더 루프
+│   │   ├── materials.js            # 재질, 절차적 텍스처, 조명, 공통 메쉬 헬퍼
+│   │   ├── siteAndExteriors.js     # 부지, 도로, 조경, 건물 외관, 원자재 터미널/온라인 허브
+│   │   ├── interiors.js            # 컷어웨이 내부 구조 및 동적 재고 풀
+│   │   └── labelsAndControls.js    # 플로팅 라벨, 야간 모드, 카메라 및 포인터 제어
 │   └── ui/                         # DOM 제어 및 대시보드
 │       ├── controls.js             # 헤더/인스펙터/슬라이더 이벤트 바인딩
 │       ├── dashboard.js            # 전체 요약(CT) 대시보드, 인스펙터, 내부 카드 갱신
 │       ├── charts.js               # Canvas 기반 꺾은선 차트 렌더링
 │       ├── processPanel.js         # 공장 공정 오픈 모드 설정/상태 UI
+│       ├── snapshots.js            # KPI 스냅샷 저장·비교 및 턴 이력 CSV 내보내기
 │       ├── dom.js                  # DOM 헬퍼 및 토스트 메시지
 │       └── sceneRef.js             # 3D 씬 인스턴스 공유 참조
+├── vendor/
+│   └── three.r128.min.js           # Three.js r128 로컬 번들 (오프라인/CDN 장애 대비)
+├── tests/
+│   └── engine.test.mjs             # Node 내장 테스트(node:test) 기반 엔진·스냅샷 단위 테스트
+├── .github/workflows/
+│   └── ci.yml                      # GitHub Actions CI (단위 테스트 + 회귀 검증)
 ├── scripts/
 │   └── compare-process-off.mjs     # 공정 오픈 OFF 기준 19개 시나리오(80턴) 회귀 검증 스크립트
 └── docs/
@@ -87,12 +98,13 @@ npx serve
 - 별도 빌드 단계가 없습니다. `main` 브랜치의 정적 파일이 그대로 GitHub Pages에 배포됩니다.
 
 ### 테스트 / 회귀 검증
-엔진 수정 후 아래 스크립트로 기존 블랙박스 공장 기준 19개 시나리오(80턴)의 결정론적 일관성을 검증할 수 있습니다.
+엔진·스냅샷 단위 테스트와 19개 시나리오(80턴) 회귀 검증을 실행합니다.
 ```bash
-# 기준 스냅샷 생성 (수정 전)
-node scripts/compare-process-off.mjs --write /tmp/golden.json
+# 1. 단위 테스트 (Node 내장 테스트 러너)
+node --test tests/*.test.mjs
 
-# 수정 후 비교 (diff_cases 0 확인)
+# 2. 기준 스냅샷 생성 및 비교 (diff_cases 0 확인)
+node scripts/compare-process-off.mjs --write /tmp/golden.json
 node scripts/compare-process-off.mjs --compare /tmp/golden.json
 ```
 > **참고**: Node.js v22 이상에서는 `--experimental-default-type=module` 플래그 없이 `node scripts/compare-process-off.mjs`로 바로 실행해야 합니다.

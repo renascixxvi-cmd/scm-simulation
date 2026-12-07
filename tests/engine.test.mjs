@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { deriveProcessSeed, mulberry32, randn, poisson } from '../js/engine/rng.js';
+import {
+  normalizeSeed,
+  normalizeDemandCv,
+  getScenarioMean,
+  getCustomerDemand,
+  summarizeDemandStats
+} from '../js/engine/demand.js';
+import {
+  computeOrderUpTo,
+  roundUpToMoq,
+  splitRetailShortage
+} from '../js/engine/policies.js';
+import {
+  updateFactoryOee,
+  lostSalesCost,
+  formatFillRate,
+  formatSupplierOtif,
+  formatDcOccupancy,
+  getNodeBullwhip,
+  formatBullwhip
+} from '../js/engine/kpi.js';
+import {
+  simState,
+  initSim,
+  advanceTurn
+} from '../js/engine/simulation.js';
+import { NODE_IDS, DEMAND, LOST_SALES_UNIT_COST } from '../js/config.js';
+import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
+
+test('rng: mulberry32 is deterministic for the same seed and deriveProcessSeed is non-zero', () => {
+  const a = mulberry32(20261206);
+  const b = mulberry32(20261206);
+  for (let i = 0; i < 20; i += 1) {
+    const va = a();
+    const vb = b();
+    assert.equal(va, vb);
+    assert.ok(va >= 0 && va < 1);
+  }
+  assert.notEqual(deriveProcessSeed(0), 0);
+  assert.notEqual(deriveProcessSeed(20261206), 20261206);
+  assert.equal(poisson(mulberry32(1), 0), 0);
+  assert.ok(Number.isFinite(randn(mulberry32(42))));
+});
+
+test('demand: normalization, scenario means, deterministic vs stochastic behavior', () => {
+  assert.equal(normalizeSeed('not-a-number'), 20261206);
+  assert.equal(normalizeSeed(123.9), 123);
+  assert.equal(normalizeDemandCv(-1), 0);
+  assert.equal(normalizeDemandCv(9), 0.5);
+  assert.equal(normalizeDemandCv(0.16), 0.16);
+
+  assert.equal(getScenarioMean(1, 'stable', 40), 40);
+  assert.equal(getScenarioMean(5, 'step', 40), 40);
+  assert.equal(getScenarioMean(6, 'step', 40), 40 + DEMAND.stepJump);
+
+  // CV=0 + normal is deterministic without needing rng
+  const d1 = getCustomerDemand(3, 'stable', 40, 0, 'normal', null);
+  const d2 = getCustomerDemand(3, 'stable', 40, 0, 'normal', null);
+  assert.equal(d1, d2);
+
+  // Stochastic requires rng function
+  assert.throws(() => getCustomerDemand(3, 'stable', 40, 0.2, 'normal', null));
+  assert.throws(() => getCustomerDemand(3, 'stable', 40, 0, 'poisson', null));
+
+  const s1 = getCustomerDemand(3, 'stable', 40, 0.2, 'normal', mulberry32(99));
+  const s2 = getCustomerDemand(3, 'stable', 40, 0.2, 'normal', mulberry32(99));
+  assert.equal(s1, s2);
+  assert.ok(s1 >= 0);
+
+  const stats = summarizeDemandStats({ n: 2, sum: 80, sumSq: 3250 });
+  assert.equal(stats.n, 2);
+  assert.equal(stats.mean, 40);
+  assert.equal(stats.std, 5);
+  assert.equal(stats.cv, 0.125);
+});
+
+test('policies: order-up-to, manual override in PLAY mode, MOQ, and retail shortage split', () => {
+  const node = {
+    id: 'RETAILER',
+    plannedLT: 2,
+    safetyStock: 40,
+    batchSize: 10,
+    oh: 50,
+    backlog: 10,
+    manualOrder: null
+  };
+  // target = 40*2 + 40 = 120; invPos = 50 + 20 - 10 = 60; raw = 60
+  const qty = computeOrderUpTo(node, 40, {
+    mode: 'OBSERVE',
+    selectedNodeId: 'RETAILER',
+    onOrderQty: 20
+  });
+  assert.equal(qty, 60);
+
+  // PLAY manual override consumes manualOrder once
+  node.manualOrder = 77;
+  const manual = computeOrderUpTo(node, 40, {
+    mode: 'PLAY',
+    selectedNodeId: 'RETAILER',
+    onOrderQty: 20
+  });
+  assert.equal(manual, 77);
+  assert.equal(node.manualOrder, null);
+
+  assert.equal(roundUpToMoq(0, 20), 0);
+  assert.equal(roundUpToMoq(21, 20), 40);
+  assert.deepEqual(splitRetailShortage(10, 30), { lost: 3, backlog: 7 });
+});
+
+test('kpi: factory OEE, fill rate, OTIF, occupancy, and bullwhip formatting', () => {
+  const fm = {
+    designCapa: 110,
+    baseA: 90,
+    baseP: 90,
+    baseQ: 95,
+    lotSize: 30,
+    overtime: false
+  };
+  updateFactoryOee(fm);
+  assert.ok(fm.oee > 0 && fm.oee <= 100);
+  assert.ok(fm.effCapa > 0);
+  const baseCapa = fm.effCapa;
+  fm.overtime = true;
+  updateFactoryOee(fm);
+  assert.ok(fm.effCapa > baseCapa);
+
+  assert.equal(lostSalesCost(5), 5 * LOST_SALES_UNIT_COST);
+  assert.equal(formatFillRate({ demandAcc: 0, fulfilledAcc: 0 }), '100.0');
+  assert.equal(formatFillRate({ demandAcc: 100, fulfilledAcc: 87 }), '87.0');
+  assert.equal(formatSupplierOtif({ totalOrders: 10, onTimeOrders: 9 }), '90.0');
+  assert.equal(formatDcOccupancy(160, 320), '50%');
+  assert.equal(formatBullwhip(null), '—');
+  assert.equal(formatBullwhip(1.5), '1.5x');
+  assert.equal(getNodeBullwhip({ demand: [40, 40], orders: { RETAILER: [40, 40] } }, 'RETAILER'), null);
+});
+
+test('simulation: processOpen ON does not alter consumer demand sequence for same seed', () => {
+  const runDemandSeq = (processOpen) => {
+    simState.scenario = 'seasonal';
+    simState.seed = 20261206;
+    simState.demandCV = 0.2;
+    simState.demandDist = 'normal';
+    simState.posSharing = false;
+    simState.disruption = false;
+    simState.baseDemand = 40;
+    simState.mode = 'OBSERVE';
+    simState.facMetrics.processOpen = processOpen;
+    initSim(false);
+    simState.facMetrics.processOpen = processOpen;
+
+    const seq = [];
+    for (let i = 0; i < 30; i += 1) {
+      advanceTurn();
+      seq.push(simState.lastDemand);
+    }
+    return {
+      seq,
+      totalCost: simState.totalCost,
+      turn: simState.turn,
+      nodeCount: NODE_IDS.length
+    };
+  };
+
+  const offRun = runDemandSeq(false);
+  const onRun = runDemandSeq(true);
+
+  assert.equal(offRun.turn, 30);
+  assert.equal(onRun.turn, 30);
+  assert.deepEqual(offRun.seq, onRun.seq);
+  assert.ok(offRun.totalCost > 0);
+  assert.ok(onRun.totalCost > 0);
+});
+
+test('snapshots: captureSnapshot and buildHistoryCsv produce valid outputs', () => {
+  simState.scenario = 'stable';
+  simState.seed = 20261206;
+  simState.demandCV = 0;
+  simState.demandDist = 'normal';
+  initSim(false);
+  advanceTurn();
+  advanceTurn();
+
+  const snap = captureSnapshot(simState);
+  assert.equal(snap.turn, 2);
+  assert.equal(snap.scenario, '안정');
+  assert.ok(snap.fillRate.endsWith('%'));
+
+  const csv = buildHistoryCsv(simState);
+  assert.ok(csv.startsWith('\uFEFFTurn,Demand,'));
+  const lines = csv.split('\r\n');
+  assert.equal(lines.length, 3); // header + 2 turns
+});
