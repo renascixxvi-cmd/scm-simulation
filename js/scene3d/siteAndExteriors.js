@@ -2,6 +2,28 @@
 import { NODE_IDS, NODE_META } from '../config.js';
 const THREE = globalThis.THREE;
 
+function makePadNumberTexture(code, hexColor) {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = hexColor;
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(8, 8, 112, 112, 22) : ctx.rect(8, 8, 112, 112);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 64px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(code, 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
+}
+
 export const siteAndExteriorMethods = {
   buildSiteAndRoads() {
           // Expanded 74 x 46 Plinth with crisp architectural rim
@@ -12,16 +34,16 @@ export const siteAndExteriorMethods = {
           this.addEdges(plinth, 0.32);
           this.scene.add(plinth);
 
-          // Subtle perimeter trim around top edge of plinth for stronger board silhouette
-          const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 });
-          const rimN = new THREE.Mesh(new THREE.BoxGeometry(74.2, 0.08, 0.24), rimMat);
-          rimN.position.set(0, 0.04, -23.0);
-          const rimS = new THREE.Mesh(new THREE.BoxGeometry(74.2, 0.08, 0.24), rimMat);
-          rimS.position.set(0, 0.04, 23.0);
-          const rimW = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 46.2), rimMat);
-          rimW.position.set(-37.0, 0.04, 0);
-          const rimE = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 46.2), rimMat);
-          rimE.position.set(37.0, 0.04, 0);
+          // Subtle dark architectural bevel rim around top edge of plinth for diorama depth
+          const rimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
+          const rimN = new THREE.Mesh(new THREE.BoxGeometry(74.4, 0.18, 0.36), rimMat);
+          rimN.position.set(0, 0.06, -23.0);
+          const rimS = new THREE.Mesh(new THREE.BoxGeometry(74.4, 0.18, 0.36), rimMat);
+          rimS.position.set(0, 0.06, 23.0);
+          const rimW = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 46.4), rimMat);
+          rimW.position.set(-37.0, 0.06, 0);
+          const rimE = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 46.4), rimMat);
+          rimE.position.set(37.0, 0.06, 0);
           this.scene.add(rimN, rimS, rimW, rimE);
 
           // Rectangular 72 x 44 Line Grid with refined contrast
@@ -159,6 +181,21 @@ export const siteAndExteriorMethods = {
             dashLine.computeLineDistances();
             routeGroup.add(dashLine);
 
+            // Crisp directional flow chevron markers on the road surface
+            const chevColor = rd.isDirectBypass ? 0x38bdf8 : new THREE.Color(NODE_META[rd.targetId].color).getHex();
+            const chevMat = new THREE.MeshBasicMaterial({ color: chevColor, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+            const chevGeo = new THREE.ConeGeometry(0.32, 0.58, 3);
+            chevGeo.rotateX(Math.PI / 2);
+            [0.32, 0.68].forEach((u) => {
+              const cp = curve.getPointAt(u);
+              const ct = curve.getTangentAt(u);
+              const chev = new THREE.Mesh(chevGeo, chevMat);
+              chev.position.set(cp.x, 0.115, cp.z);
+              chev.rotation.y = Math.atan2(ct.x, ct.z);
+              chev.scale.set(1.0, 0.08, 1.0);
+              routeGroup.add(chev);
+            });
+
             [0.25, 0.55, 0.8].forEach((u) => {
               const p = curve.getPointAt(u);
               const tan = curve.getTangentAt(u);
@@ -237,8 +274,11 @@ export const siteAndExteriorMethods = {
   },
 
   buildExteriors() {
+          this.facSteamPuffs = [];
           NODE_IDS.forEach((id) => {
             const meta = NODE_META[id];
+            const accentHex = new THREE.Color(meta.color).getHex();
+            const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.42, metalness: 0.12 });
             const g = new THREE.Group();
             g.position.set(meta.pos.x, 0, meta.pos.z);
 
@@ -247,6 +287,19 @@ export const siteAndExteriorMethods = {
             pad.receiveShadow = true;
             this.addEdges(pad, 0.28);
             g.add(pad);
+
+            // Signature color-coded base trim & corner number tile (01..05) for instant visual distinction
+            const padTrim = new THREE.Mesh(new THREE.BoxGeometry(7.76, 0.08, 5.96), accentMat);
+            padTrim.position.y = 0.04;
+            g.add(padTrim);
+
+            const numBadge = new THREE.Mesh(
+              new THREE.PlaneGeometry(1.15, 1.15),
+              new THREE.MeshBasicMaterial({ map: makePadNumberTexture(meta.code, meta.color), transparent: true })
+            );
+            numBadge.rotation.x = -Math.PI / 2;
+            numBadge.position.set(-3.1, 0.172, 2.25);
+            g.add(numBadge);
             this.addContactShadow(g, 8.2, 6.4, 0, 0.02, 0, 0.72);
 
             const ringGeo = new THREE.RingGeometry(4.1, 4.38, 4);
@@ -295,8 +348,21 @@ export const siteAndExteriorMethods = {
 
               const s1 = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 3.3, 14), this.mats.metal.clone());
               s1.position.set(-2.3, 1.8, -0.9); s1.castShadow = true;
+              const s1Cap = new THREE.Mesh(new THREE.ConeGeometry(0.70, 0.55, 14), this.mats.slate.clone());
+              s1Cap.position.set(-2.3, 3.72, -0.9);
               const s2 = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 3.3, 14), this.mats.metal.clone());
               s2.position.set(-2.3, 1.8, 0.7); s2.castShadow = true;
+              const s2Cap = new THREE.Mesh(new THREE.ConeGeometry(0.70, 0.55, 14), this.mats.slate.clone());
+              s2Cap.position.set(-2.3, 3.72, 0.7);
+              const fascia = new THREE.Mesh(new THREE.BoxGeometry(4.74, 0.26, 3.34), accentMat.clone());
+              fascia.position.set(0.6, 2.42, -0.4);
+              // Outdoor raw material steel coil stack beside silos
+              for (let ci = 0; ci < 3; ci += 1) {
+                const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.42, 12), this.mats.slate.clone());
+                coil.rotation.z = Math.PI / 2;
+                coil.position.set(-2.45 + ci * 0.48, 0.44, 1.85);
+                shell.add(coil);
+              }
               const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 8), this.mats.slate);
               pipe.rotation.z = Math.PI / 2;
               pipe.position.set(-1.1, 2.85, -0.3);
@@ -306,7 +372,7 @@ export const siteAndExteriorMethods = {
 
               const winF = makeWarmWin(3.2, 0.42, 0.08, 0.6, 1.85, 1.22);
               const winS = makeWarmWin(0.08, 0.42, 1.8, 2.92, 1.75, -0.4);
-              shell.add(body, s1, s2, pipe, canopy, winF, winS);
+              shell.add(body, s1, s1Cap, s2, s2Cap, fascia, pipe, canopy, winF, winS);
               beaconPos = { x: 2.5, y: 2.95, z: -1.6 };
 
             } else if (id === 'FACTORY') {
@@ -318,11 +384,27 @@ export const siteAndExteriorMethods = {
                 const saw = new THREE.Mesh(new THREE.ConeGeometry(1.15, 0.9, 4), this.mats.white.clone());
                 saw.position.set(i * 1.9, 3.35, 0); saw.rotation.y = Math.PI / 4;
                 this.addEdges(saw); shell.add(saw);
+                const sky = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.12, 0.25), this.mats.cyanLed.clone());
+                sky.position.set(i * 1.9, 3.38, 0.62);
+                shell.add(sky);
               }
+              const facBand = new THREE.Mesh(new THREE.BoxGeometry(6.32, 0.28, 4.32), accentMat.clone());
+              facBand.position.set(0, 2.68, 0);
               const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 2.5, 10), this.mats.slate.clone());
               stack.position.set(-2.4, 3.65, -1.4);
               const stackBand = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.32, 0.24, 10), this.mats.amber);
               stackBand.position.set(-2.4, 4.45, -1.4);
+              const stack2 = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.9, 10), this.mats.slate.clone());
+              stack2.position.set(-1.65, 3.35, -1.4);
+              // Soft animated steam puffs above primary smokestack
+              const puffGeo = new THREE.SphereGeometry(0.28, 8, 8);
+              for (let pi = 0; pi < 3; pi += 1) {
+                const pMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55 });
+                const puff = new THREE.Mesh(puffGeo, pMat);
+                puff.position.set(-2.4, 5.1 + pi * 0.55, -1.4);
+                shell.add(puff);
+                this.facSteamPuffs.push({ mesh: puff, mat: pMat, phase: pi / 3 });
+              }
 
               const hvac1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.42, 0.72), this.mats.metal);
               hvac1.position.set(2.1, 3.16, -1.3); this.addEdges(hvac1, 0.3);
@@ -332,7 +414,7 @@ export const siteAndExteriorMethods = {
 
               const winF = makeWarmWin(4.8, 0.46, 0.08, 0, 1.95, 2.12);
               const winS = makeWarmWin(0.08, 0.46, 2.6, 3.12, 1.85, 0);
-              shell.add(body, stack, stackBand, hvac1, canopy, winF, winS);
+              shell.add(body, facBand, stack, stackBand, stack2, hvac1, canopy, winF, winS);
               beaconPos = { x: 2.7, y: 3.35, z: 1.7 };
 
             } else if (id === 'DISTRIBUTOR') {
@@ -344,31 +426,41 @@ export const siteAndExteriorMethods = {
               solarFrame.position.set(0, 3.16, 0);
               const solar = new THREE.Mesh(new THREE.BoxGeometry(5.55, 0.12, 3.55), this.mats.solar.clone());
               solar.position.set(0, 3.22, 0);
+              const dcCrown = new THREE.Mesh(new THREE.BoxGeometry(6.54, 0.28, 4.54), accentMat.clone());
+              dcCrown.position.set(0, 2.86, 0);
 
-              const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.12, 0.78), this.mats.slate);
+              const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.14, 0.86), accentMat.clone());
               canopy.position.set(0, 1.34, 2.52);
               addDockShutters(4, -1.95, 1.3, 0.68, 2.22, 0.78);
 
               const winF = makeWarmWin(4.8, 0.40, 0.08, 0, 2.25, 2.22);
               const winS = makeWarmWin(0.08, 0.40, 2.8, -3.22, 2.15, 0);
-              shell.add(body, solarFrame, solar, canopy, winF, winS);
+              shell.add(body, dcCrown, solarFrame, solar, canopy, winF, winS);
               beaconPos = { x: 2.8, y: 3.55, z: -1.8 };
 
             } else if (id === 'WHOLESALER') {
               const body = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.3, 3.8), this.mats.white.clone());
               body.position.set(0, 1.3, 0); body.castShadow = true; this.addEdges(body);
-              const roof = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.22, 4.0), this.mats.slate.clone());
+              const roof = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.24, 4.0), accentMat.clone());
               roof.position.set(0, 2.55, 0);
+              const roofCap = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.14, 3.4), this.mats.slate.clone());
+              roofCap.position.set(0, 2.72, 0);
               const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.38, 0.8), this.mats.metal);
-              hvac.position.set(-1.6, 2.84, -0.9); this.addEdges(hvac, 0.3);
+              hvac.position.set(-1.6, 2.94, -0.9); this.addEdges(hvac, 0.3);
+              // Outdoor staging pallets beside wholesaler loading zone
+              for (let pi = 0; pi < 3; pi += 1) {
+                const pal = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.44, 0.55), this.mats.kraft.clone());
+                pal.position.set(2.35, 0.38, -2.35 + pi * 0.68);
+                shell.add(pal);
+              }
 
-              const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.11, 0.72), this.mats.amber);
+              const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.14, 0.78), this.mats.amber);
               canopy.position.set(0, 1.28, -2.22);
               addDockShutters(3, -1.4, 1.4, 0.66, -1.92);
 
               const winF = makeWarmWin(4.2, 0.38, 0.08, 0, 1.72, 1.92);
               const winS = makeWarmWin(0.08, 0.38, 2.2, 2.92, 1.68, 0);
-              shell.add(body, roof, hvac, canopy, winF, winS);
+              shell.add(body, roof, roofCap, hvac, canopy, winF, winS);
               beaconPos = { x: 2.6, y: 2.95, z: 1.6 };
 
             } else if (id === 'RETAILER') {
@@ -379,8 +471,18 @@ export const siteAndExteriorMethods = {
               const hvac = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.34, 0.65), this.mats.metal);
               hvac.position.set(-1.6, 2.75, -0.8); this.addEdges(hvac, 0.28);
 
-              const awning = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.18, 0.95), this.mats.green.clone());
-              awning.position.set(0, 2.25, 1.6);
+              const awning = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.20, 1.05), this.mats.green.clone());
+              awning.position.set(0, 2.25, 1.62);
+              const storeSign = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.42, 0.24), accentMat.clone());
+              storeSign.position.set(0, 2.74, 1.35);
+              // Entrance planters flanking storefront
+              [-1.4, 1.4].forEach((px) => {
+                const pot = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.32, 0.45), this.mats.slate.clone());
+                pot.position.set(px, 0.32, 1.92);
+                const bush = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), this.mats.green.clone());
+                bush.position.set(px, 0.62, 1.92);
+                shell.add(pot, bush);
+              });
               const fascia = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 0.10), this.mats.darkSlate);
               fascia.position.set(0, 2.42, 1.48);
 
@@ -413,7 +515,7 @@ export const siteAndExteriorMethods = {
               this.retailAlertBar.position.set(0, 2.66, 1.48);
               this.retailAlertBar.visible = false;
 
-              shell.add(body, hvac, awning, fascia, showcase, doorFrame, doorL, doorR, welcomeMat, this.retailAlertBar);
+              shell.add(body, hvac, awning, storeSign, fascia, showcase, doorFrame, doorL, doorR, welcomeMat, this.retailAlertBar);
               beaconPos = { x: 2.3, y: 2.86, z: -1.2 };
 
               for (let i = 0; i < 8; i++) {

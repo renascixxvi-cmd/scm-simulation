@@ -15,13 +15,14 @@ export const labelAndControlMethods = {
           NODE_IDS.forEach((id) => {
             const meta = NODE_META[id];
             const el = document.createElement('div');
-            el.className = 'fac-label tabular';
+            el.className = 'fac-label is-node-card tabular';
             el.style.left = '0px';
             el.style.top = '0px';
             el.style.willChange = 'transform';
+            el.style.borderLeft = `4px solid ${meta.color}`;
             el.innerHTML = `
-              <span class="fac-dot" style="background:${meta.color};"></span>
-              <span class="l-title">${meta.code}. ${meta.short}</span>
+              <span class="fac-code-pill" style="background:${meta.color};">${meta.code}</span>
+              <span class="l-title">${meta.short}</span>
               <span class="fac-sep">|</span>
               <span>OH <strong class="l-oh">0</strong></span>
               <span class="l-bo-wrap" style="display:none;">BO <strong class="l-bo">0</strong></span>
@@ -183,7 +184,7 @@ export const labelAndControlMethods = {
             const n = state.nodes[id];
             if (!ref || !n) return;
             const meta = getNodeDisplayMeta(id, state.modelId);
-            const titleText = `${meta.code}. ${meta.short}`;
+            const titleText = meta.short;
             if (ref.titleEl && ref.lastTitle !== titleText) {
               ref.titleEl.textContent = titleText;
               ref.lastTitle = titleText;

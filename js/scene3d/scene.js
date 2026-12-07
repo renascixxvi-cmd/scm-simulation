@@ -616,6 +616,20 @@ export class SupplyChain3D {
           if (typeof this.animateModelTheme === 'function') {
             this.animateModelTheme(simState, timeSec, dt, runMult);
           }
+          // Factory exterior smokestack steam puffs
+          if (!isFocused && this.facSteamPuffs && this.facSteamPuffs.length) {
+            const fm = simState.facMetrics;
+            const active = fm && fm.lastProd > 0;
+            this.facSteamPuffs.forEach((pf) => {
+              pf.mesh.visible = active;
+              if (active) {
+                const u = (pf.phase + timeSec * 0.28 * Math.max(0.5, runMult)) % 1;
+                pf.mesh.position.set(-2.4 + u * 0.55, 4.95 + u * 1.95, -1.4 - u * 0.25);
+                pf.mesh.scale.setScalar(0.65 + u * 1.15);
+                pf.mat.opacity = Math.max(0, (1 - u) * 0.55);
+              }
+            });
+          }
           if (typeof this.animateNodeIndustryInteriors === 'function') {
             this.animateNodeIndustryInteriors(simState, timeSec, dt, runMult);
           }
