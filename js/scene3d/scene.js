@@ -9,6 +9,7 @@ import { materialMethods } from './materials.js';
 import { siteAndExteriorMethods } from './siteAndExteriors.js';
 import { interiorMethods } from './interiors.js';
 import { factoryInteriorMethods } from './factoryInterior.js';
+import { nodeIndustryInteriorMethods } from './nodeIndustryInteriors.js';
 import { modelTheme3dMethods } from './modelTheme3d.js';
 import { labelAndControlMethods } from './labelsAndControls.js';
 
@@ -157,6 +158,7 @@ export class SupplyChain3D {
           this.buildRawMaterialTerminal();
           this.buildOnlineConsumerHub();
           this.buildModelThemes();
+          this.buildAllNodeIndustryInteriors();
           this.initLabels();
           this.bindPointerControls();
           this.handleResize();
@@ -346,6 +348,7 @@ export class SupplyChain3D {
           this.cacheRouteMetrics(state);
           this.applyCutawayVisibility();
           this.applyModelTheme3D(state);
+          this.syncAllNodeIndustryInteriors(state);
           this.syncDynamicInteriorStocks(state);
         }
 
@@ -610,6 +613,9 @@ export class SupplyChain3D {
           if (typeof this.animateModelTheme === 'function') {
             this.animateModelTheme(simState, timeSec, dt, runMult);
           }
+          if (typeof this.animateNodeIndustryInteriors === 'function') {
+            this.animateNodeIndustryInteriors(simState, timeSec, dt, runMult);
+          }
 
           // Smart Wall Culling for active interior cutaway (always hides front walls facing camera)
           if (simState.focusedInteriorId) {
@@ -831,6 +837,7 @@ Object.assign(
   siteAndExteriorMethods,
   interiorMethods,
   factoryInteriorMethods,
+  nodeIndustryInteriorMethods,
   modelTheme3dMethods,
   labelAndControlMethods
 );

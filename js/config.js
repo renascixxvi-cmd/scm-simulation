@@ -482,3 +482,107 @@ export const INDUSTRY_FACTORY_THEME = {
 export function getIndustryFactoryTheme(modelId = DEFAULT_MODEL_ID) {
   return INDUSTRY_FACTORY_THEME[modelId] || INDUSTRY_FACTORY_THEME[DEFAULT_MODEL_ID];
 }
+
+// 업종별 기타 노드(00 터미널, 01 공급, 03 물류, 04 도매, 05 소매) 내부 바닥 배너 및 스테이션 명칭
+export const INDUSTRY_NODE_INTERIOR_META = {
+  traditional: {
+    RAW_TERMINAL: { bg: '#f8fafc', banner: 'RAW MATERIAL INTAKE TERMINAL', labels: {} },
+    SUPPLIER:     { bg: '#f8fafc', banner: 'TIER-1 SUPPLIER YARD & CRANE', labels: {} },
+    DISTRIBUTOR:  { bg: '#f8fafc', banner: 'DISTRIBUTION CENTER · AS/RS & CROSS-DOCK', labels: {} },
+    WHOLESALER:   { bg: '#f8fafc', banner: 'WHOLESALER BREAK-BULK & DISPATCH', labels: {} },
+    RETAILER:     { bg: '#f8fafc', banner: 'RETAIL STOREFRONT · SHELF & POS', labels: {} }
+  },
+  d2c: {
+    RAW_TERMINAL: {
+      bg: '#eef2ff', banner: 'D2C EXPRESS MATERIAL GATE',
+      labels: { WEIGH: '고속 계근대', GATE: '자동 반입 게이트', BELT: '직납 컨베이어' }
+    },
+    SUPPLIER: {
+      bg: '#eef2ff', banner: 'D2C COMPONENT SUPPLY HUB',
+      labels: { YARD: '원부자재 랙', CRANE: '고속 피킹 크레인', DOCK: '직납 상차 도크' }
+    },
+    DISTRIBUTOR: {
+      bg: '#eef2ff', banner: 'D2C AUTOMATED FULFILLMENT CENTER (FC)',
+      labels: { RACK: '고밀도 자동화 랙', SORTER: '고속 크로스벨트 소터', DOCK: '드론·직배송 출하' }
+    },
+    WHOLESALER: {
+      bg: '#eef2ff', banner: 'WHOLESALER (BYPASSED IN D2C)',
+      labels: {}
+    },
+    RETAILER: {
+      bg: '#eef2ff', banner: 'D2C DARK STORE · ONLINE PACKING HUB',
+      labels: { SHELF: '다크스토어 토트랙', ONLINE: '온라인 패킹 데스크', POS: '택배 자동 출고', DOOR: '라이더 픽업 게이트' }
+    }
+  },
+  coldchain: {
+    RAW_TERMINAL: {
+      bg: '#ecfeff', banner: 'COLD-CHAIN INTAKE · +2°C TEMP CHECK',
+      labels: { WEIGH: '산지 저온 검수대', GATE: '신선도 검사 게이트', BELT: '냉장 반입 벨트' }
+    },
+    SUPPLIER: {
+      bg: '#ecfeff', banner: 'FRESH FARM PRE-COOLING YARD · +2°C',
+      labels: { YARD: '산지 원물 집하', CRANE: '저온 예냉 크레인', DOCK: '냉동 출하 도크' }
+    },
+    DISTRIBUTOR: {
+      bg: '#ecfeff', banner: 'COLD-CHAIN FREEZER HUB · -18°C / +2°C',
+      labels: { RACK: '초저온 냉동 랙', SORTER: '에어커튼 분류존', DOCK: '냉장 출하 도크' }
+    },
+    WHOLESALER: {
+      bg: '#ecfeff', banner: 'REGIONAL CHILLED DEPOT · DAWN DELIVERY',
+      labels: { PALLET: '지역 냉장 보관', ACCUM: '신선 소분 테이블', DOCK: '새벽배송 적재' }
+    },
+    RETAILER: {
+      bg: '#ecfeff', banner: 'FRESH MART · CHILLED SHOWCASE & DAWN PICK',
+      labels: { SHELF: '유리 냉장 쇼케이스', ONLINE: '새벽배송 피킹존', POS: '신선 POS 체크아웃', DOOR: '고객 출입구' }
+    }
+  },
+  b2b_mto: {
+    RAW_TERMINAL: {
+      bg: '#f1f5f9', banner: 'CLEANROOM MATERIAL AIRLOCK · PURITY CHECK',
+      labels: { WEIGH: '소재 순도 검수대', GATE: '클린 에어락 게이트', BELT: '무진 반입 컨베이어' }
+    },
+    SUPPLIER: {
+      bg: '#f1f5f9', banner: 'HIGH-PURITY WAFER & MATERIAL DEPOT',
+      labels: { YARD: '고순도 소재 캐니스터', CRANE: '정밀 이송 크레인', DOCK: '클린 출하 도크' }
+    },
+    DISTRIBUTOR: {
+      bg: '#f1f5f9', banner: 'GLOBAL B2B PRECISION SHIPPING HUB',
+      labels: { RACK: '클린룸 버퍼 랙', SORTER: '정밀 로트 분류기', DOCK: '글로벌 출하 베이' }
+    },
+    WHOLESALER: {
+      bg: '#f1f5f9', banner: 'B2B PARTNER KITTING & LOT DISTRIBUTION',
+      labels: { PALLET: 'B2B 총판 버퍼', ACCUM: '계약 로트 피킹', DOCK: '파트너 출하장' }
+    },
+    RETAILER: {
+      bg: '#f1f5f9', banner: 'B2B CUSTOMER RECEIVING & QC BAY',
+      labels: { SHELF: 'B2B 팔레트 입고존', ONLINE: '품질 서류 데스크', POS: 'ERP 입고 스캔', DOOR: '화물 반입 게이트' }
+    }
+  },
+  global_import: {
+    RAW_TERMINAL: {
+      bg: '#f8fafc', banner: 'MARITIME PORT CUSTOMS GATE · BONDED',
+      labels: { WEIGH: '항만 세관 계근대', GATE: '보세 통관 차단기', BELT: '컨테이너 반입 벨트' }
+    },
+    SUPPLIER: {
+      bg: '#f8fafc', banner: 'OVERSEAS VENDOR CONTAINER YARD',
+      labels: { YARD: '수입 컨테이너 야드', CRANE: '하역 갠트리 크레인', DOCK: '보세 반출 게이트' }
+    },
+    DISTRIBUTOR: {
+      bg: '#f8fafc', banner: 'NATIONAL BONDED CENTRAL DC',
+      labels: { RACK: '중앙 보세 랙', SORTER: '권역별 분류 소터', DOCK: '내륙 운송 도크' }
+    },
+    WHOLESALER: {
+      bg: '#f8fafc', banner: 'REGIONAL IMPORT AGENCY DEPOT',
+      labels: { PALLET: '대리점 보관존', ACCUM: '매장별 소분존', DOCK: '지역 배송 도크' }
+    },
+    RETAILER: {
+      bg: '#f8fafc', banner: 'IMPORT RETAIL FLAGSHIP STORE',
+      labels: { SHELF: '수입 리테일 매대', ONLINE: '온라인 픽업존', POS: 'POS 결제 카운터', DOOR: '고객 출입구' }
+    }
+  }
+};
+
+export function getIndustryNodeInteriorMeta(nodeId, modelId = DEFAULT_MODEL_ID) {
+  const byModel = INDUSTRY_NODE_INTERIOR_META[modelId] || INDUSTRY_NODE_INTERIOR_META[DEFAULT_MODEL_ID];
+  return (byModel && byModel[nodeId]) || { bg: '#f8fafc', banner: nodeId, labels: {} };
+}
