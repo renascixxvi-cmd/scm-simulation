@@ -1,6 +1,6 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
-import { simState, initSim, syncFactoryDerived, applySupplyChainModel, isNodeBypassed } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -128,6 +128,20 @@ export function bindEvents(commitTurn) {
     showToast(DEMAND_DEFER_TOAST);
   });
 
+  const chkBypassWh = getEl('chk-bypass-wh');
+  if (chkBypassWh) {
+    chkBypassWh.addEventListener('change', (e) => {
+      const on = setWholesalerBypass(e.target.checked);
+      if (on && simState.focusedInteriorId === 'WHOLESALER') {
+        exitInterior();
+      }
+      if (sceneRef.current) {
+        sceneRef.current.syncTurnState(simState);
+      }
+      syncAllUI();
+      showToast(on ? '도매상 생략(직배송 고속도로 활성화)' : '도매상 단계 복원(5단계 경로)');
+    });
+  }
   getEl('chk-pos').addEventListener('change', (e) => {
     simState.posSharing = e.target.checked;
     if (sceneRef.current) sceneRef.current.applyCutawayVisibility();

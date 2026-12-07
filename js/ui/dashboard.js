@@ -462,6 +462,7 @@ export function syncAllUI() {
   syncModelChrome();
   syncDemandHeaderChrome();
   setText('btn-play', simState.running ? '일시정지' : '재생');
+  setChecked('chk-bypass-wh', isNodeBypassed('WHOLESALER'));
   setChecked('chk-pos', simState.posSharing);
   setChecked('chk-disrupt', simState.disruption);
   setChecked('chk-night', simState.nightMode);

@@ -3,14 +3,20 @@
 // simState를 읽어 그림만 갱신하며 턴을 진행하지 않습니다.
 
 import { NODE_IDS, NODE_META } from '../config.js';
-import { simState, getPipeSum } from '../engine/simulation.js';
+import { simState, getPipeSum, isNodeBypassed } from '../engine/simulation.js';
+import { getNodeBullwhip } from '../engine/kpi.js';
 import { materialMethods } from './materials.js';
 import { siteAndExteriorMethods } from './siteAndExteriors.js';
 import { interiorMethods } from './interiors.js';
 import { factoryInteriorMethods } from './factoryInterior.js';
+import { modelTheme3dMethods } from './modelTheme3d.js';
 import { labelAndControlMethods } from './labelsAndControls.js';
 
 const THREE = globalThis.THREE;
+
+function getNodeBWE(id) {
+  return getNodeBullwhip(simState.history, id);
+}
 
 export class SupplyChain3D {
         constructor(canvas, hooks = {}) {
@@ -150,6 +156,7 @@ export class SupplyChain3D {
           this.buildPosArcs();
           this.buildRawMaterialTerminal();
           this.buildOnlineConsumerHub();
+          this.buildModelThemes();
           this.initLabels();
           this.bindPointerControls();
           this.handleResize();
@@ -174,21 +181,35 @@ export class SupplyChain3D {
           this.truckHeadlightMats.push(sharedHlMat);
           this.truckBeamMats.push(sharedBeamMat);
 
+          // Per-theme truck livery materials (repainted dynamically when industry model changes)
+          this.truckThemeMats = {
+            cargo: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 }),
+            cab: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 }),
+            bulkCargo: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 }),
+            bulkCab: new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.42 })
+          };
+
           this.routes.forEach((rt, rIdx) => {
             for (let i = 0; i < 3; i++) {
               const truck = new THREE.Group();
               const cargo = new THREE.Mesh(
                 new THREE.BoxGeometry(rt.bulk ? 1.52 : 1.28, 0.72, 0.68),
-                rt.bulk ? this.mats.slate : this.mats.white
+                rt.bulk ? this.truckThemeMats.bulkCargo : this.truckThemeMats.cargo
               );
               cargo.position.set(-0.16, 0.54, 0); cargo.castShadow = true; this.addEdges(cargo, 0.32);
 
-              const cab = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.58, 0.64), rt.bulk ? this.mats.amber : this.mats.blue);
+              const cab = new THREE.Mesh(
+                new THREE.BoxGeometry(0.48, 0.58, 0.64),
+                rt.bulk ? this.truckThemeMats.bulkCab : this.truckThemeMats.cab
+              );
               cab.position.set(0.76, 0.47, 0); cab.castShadow = true; this.addEdges(cab, 0.24);
 
               const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.54), this.mats.glass);
               windshield.position.set(1.01, 0.56, 0);
-              const deflector = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.56), rt.bulk ? this.mats.amber : this.mats.blue);
+              const deflector = new THREE.Mesh(
+                new THREE.BoxGeometry(0.22, 0.12, 0.56),
+                rt.bulk ? this.truckThemeMats.bulkCab : this.truckThemeMats.cab
+              );
               deflector.position.set(0.68, 0.80, 0);
 
               const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.10, 0.56), this.mats.darkSlate);
@@ -256,20 +277,27 @@ export class SupplyChain3D {
 
 
         cacheRouteMetrics(state) {
+          const whBypassed = isNodeBypassed('WHOLESALER');
           for (let i = 0; i < this.routes.length; i++) {
             const rt = this.routes[i];
-            const pipeQty = getPipeSum(rt.key);
-            let activeTruckCount = 1;
-            if (pipeQty <= 0) activeTruckCount = 0;
+            const routeActive = rt.isDirectBypass
+              ? whBypassed
+              : !(whBypassed && (rt.key === 'DC_TO_WH' || rt.key === 'WH_TO_RET'));
+            const pipeQty = routeActive ? getPipeSum(rt.pipeKey || rt.key) : 0;
+            let activeTruckCount = routeActive ? 1 : 0;
+            if (!routeActive || pipeQty <= 0) activeTruckCount = 0;
             else if (pipeQty > 80) activeTruckCount = 3;
             else if (pipeQty > 30) activeTruckCount = 2;
 
             const destNode = state.nodes[rt.targetId];
             const lastOrderQty = destNode ? destNode.lastOrder : 40;
-            const bwe = rt.targetId ? getNodeBWE(rt.targetId) : 1.0;
-            const pulseScale = Math.min(2.2, Math.max(0.75, (lastOrderQty / 40) * Math.sqrt(bwe)));
+            const bwe = rt.targetId ? (getNodeBWE(rt.targetId) || 1.0) : 1.0;
+            const pulseScale = routeActive
+              ? Math.min(2.2, Math.max(0.75, (lastOrderQty / 40) * Math.sqrt(bwe)))
+              : 0;
 
             this.routeCache[rt.key] = {
+              routeActive,
               pipeQty,
               activeTruckCount,
               lastOrderQty,
@@ -317,6 +345,7 @@ export class SupplyChain3D {
           }
           this.cacheRouteMetrics(state);
           this.applyCutawayVisibility();
+          this.applyModelTheme3D(state);
           this.syncDynamicInteriorStocks(state);
         }
 
@@ -339,12 +368,13 @@ export class SupplyChain3D {
 
           // Cutaway fade + ring hover/selection feedback + rooftop status beacon pulse
           this.cutawayIds.forEach((id) => {
-            const targetVis = simState.focusedInteriorId === id ? 0.0 : 1.0;
+            const bypassed = isNodeBypassed(id);
+            const targetVis = (bypassed || simState.focusedInteriorId === id) ? 0.0 : 1.0;
             this.fadeStates[id] += (targetVis - this.fadeStates[id]) * Math.min(1, dt * 7);
-            const f = this.fadeStates[id];
+            const f = bypassed ? 0.0 : this.fadeStates[id];
             const shell = this.exteriors[id];
             if (shell) {
-              shell.visible = f > 0.04;
+              shell.visible = !bypassed && f > 0.04;
               shell.position.y = (1 - f) * 3.4;
               const matList = this.exteriorMats[id];
               if (matList) {
@@ -364,6 +394,7 @@ export class SupplyChain3D {
 
             const ring = this.ringMeshes[id];
             if (ring) {
+              ring.visible = !bypassed && !simState.focusedInteriorId;
               const isFocus = (this.hoveredNodeId === id || simState.selectedNodeId === id);
               const targetScale = isFocus ? 1.055 : 1.0;
               const s = ring.scale.x + (targetScale - ring.scale.x) * Math.min(1, dt * 10);
@@ -373,6 +404,7 @@ export class SupplyChain3D {
 
             const beacon = this.statusBeacons[id];
             if (beacon) {
+              beacon.mesh.visible = !bypassed && !simState.focusedInteriorId;
               if (beacon.state === 'danger') {
                 const p = 0.5 + 0.5 * Math.sin(timeSec * 6.5);
                 beacon.mat.emissiveIntensity = 0.75 + p * 1.9;
@@ -440,8 +472,9 @@ export class SupplyChain3D {
           for (let i = 0; i < this.pulsePool.length; i++) {
             const pl = this.pulsePool[i];
             const cached = this.routeCache[pl.route.key];
+            const routeActive = cached ? cached.routeActive !== false : true;
             const lastOrderQty = cached ? cached.lastOrderQty : 40;
-            const isVisible = lastOrderQty > 0 && !isFocused;
+            const isVisible = routeActive && lastOrderQty > 0 && !isFocused;
             pl.mesh.visible = isVisible;
 
             if (isVisible) {
@@ -573,6 +606,10 @@ export class SupplyChain3D {
               if (dr.mesh.userData.rotors) dr.mesh.userData.rotors.forEach((r) => { r.rotation.y += dt * 26; });
             }
           });
+
+          if (typeof this.animateModelTheme === 'function') {
+            this.animateModelTheme(simState, timeSec, dt, runMult);
+          }
 
           // Smart Wall Culling for active interior cutaway (always hides front walls facing camera)
           if (simState.focusedInteriorId) {
@@ -794,5 +831,6 @@ Object.assign(
   siteAndExteriorMethods,
   interiorMethods,
   factoryInteriorMethods,
+  modelTheme3dMethods,
   labelAndControlMethods
 );

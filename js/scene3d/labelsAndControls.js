@@ -235,6 +235,9 @@ export const labelAndControlMethods = {
           this.onlineDroneArcs.forEach((a) => { a.mesh.visible = !focused && onlinePct >= a.minShare; });
           this.onlineDrones.forEach((d) => { d.mesh.visible = !focused && onlinePct >= d.minShare; });
           this.syncLabelData(simState);
+          if (typeof this.applyModelTheme3D === 'function') {
+            this.applyModelTheme3D(simState);
+          }
           this._labelsDirty = true;
   },
 
@@ -261,6 +264,9 @@ export const labelAndControlMethods = {
             pm.color.setHex(isNight ? 0x60a5fa : 0x3b82f6);
             pm.emissive.setHex(isNight ? 0x38bdf8 : 0x3b82f6);
           });
+          if (!isNight && typeof this.applyModelTheme3D === 'function') {
+            this.applyModelTheme3D(simState);
+          }
   },
 
   focusNode(id) {
