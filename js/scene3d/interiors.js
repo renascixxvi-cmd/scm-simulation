@@ -568,6 +568,9 @@ export const interiorMethods = {
             this.anim.facOvertimeLamp.mesh.visible = isOT;
             this.anim.facOvertimeLamp.mat.emissiveIntensity = isOT ? 1.6 : 0.0;
           }
+          if (typeof this.syncFactoryVisualState === 'function') {
+            this.syncFactoryVisualState(state);
+          }
 
           // Wholesaler Review Period R accumulated demand boxes
           const accumCount = state.whMetrics.reviewPeriod > 1

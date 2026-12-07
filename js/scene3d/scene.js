@@ -7,6 +7,7 @@ import { simState, getPipeSum } from '../engine/simulation.js';
 import { materialMethods } from './materials.js';
 import { siteAndExteriorMethods } from './siteAndExteriors.js';
 import { interiorMethods } from './interiors.js';
+import { factoryInteriorMethods } from './factoryInterior.js';
 import { labelAndControlMethods } from './labelsAndControls.js';
 
 const THREE = globalThis.THREE;
@@ -15,6 +16,7 @@ export class SupplyChain3D {
         constructor(canvas, hooks = {}) {
           this._selectNode = hooks.selectNode;
           this._focusInterior = hooks.focusInterior;
+          this._selectFactoryStage = hooks.selectFactoryStage;
           this.canvas = canvas;
           this.scene = new THREE.Scene();
           this.scene.background = new THREE.Color(0xf1f5f9);
@@ -661,41 +663,7 @@ export class SupplyChain3D {
           }
 
           if (this.interiors.FACTORY && this.interiors.FACTORY.visible) {
-            const fm = simState.facMetrics;
-            const isStarved = fm.starvationLast > 0 || (simState.turn > 0 && fm.lastProd === 0);
-            if (this.anim.facStarveBulb) {
-              this.anim.facStarveBulb.mesh.visible = isStarved;
-              if (isStarved) {
-                this.anim.facStarveBulb.mat.emissiveIntensity = 0.7 + 1.8 * (0.5 + 0.5 * Math.sin(timeSec * 9.0));
-              }
-            }
-            const lineDown = Boolean(fm.processOpen && (fm.stages || []).some((stage) => stage.downThisTurn));
-            const speedBoost = (isStarved || lineDown) ? 0.15 : (fm.overtime ? 1.35 : 1.0);
-            this.anim.facConveyorBoxes.forEach((b) => {
-              const u = (b.phase + timeSec * 0.25 * speedBoost * Math.max(0.5, runMult)) % 1;
-              b.mesh.position.x = -2.6 + u * 5.2;
-            });
-            this.anim.facRobotArms.forEach((arm, idx) => {
-              arm.rotation.z = Math.sin(timeSec * 3.8 * speedBoost + idx) * (isStarved ? 0.1 : 0.45);
-            });
-            if (this.anim.facWarnLight) {
-              const xs = this.anim.facStationXs || [-2.4, -1.2, 0, 1.2, 2.4];
-              let warnIdx = 1;
-              if (fm.processOpen && fm.stages && fm.stages.length) {
-                const found = fm.stages.findIndex((stage) => stage.id === fm.openBottleneckId);
-                if (found >= 0) warnIdx = found;
-                const down = fm.stages.some((stage) => stage.downThisTurn);
-                const pulse = 0.5 + 0.5 * Math.sin(timeSec * (down ? 9 : 3));
-                this.anim.facWarnLight.light.intensity = down ? (1.4 * pulse) : (0.35 * pulse);
-              } else {
-                const freq = 2.5 + fm.setupLossPct * 0.38;
-                const pulse = 0.5 + 0.5 * Math.sin(timeSec * freq);
-                this.anim.facWarnLight.light.intensity = (0.3 + fm.setupLossPct * 0.09) * pulse;
-              }
-              const x = xs[warnIdx];
-              this.anim.facWarnLight.bulb.position.x = x;
-              this.anim.facWarnLight.light.position.x = x;
-            }
+            this.animateFactoryInterior(simState, timeSec, dt, runMult);
           }
 
           if (this.interiors.DISTRIBUTOR && this.interiors.DISTRIBUTOR.visible) {
@@ -825,5 +793,6 @@ Object.assign(
   materialMethods,
   siteAndExteriorMethods,
   interiorMethods,
+  factoryInteriorMethods,
   labelAndControlMethods
 );

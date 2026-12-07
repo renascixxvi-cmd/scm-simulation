@@ -447,3 +447,55 @@ td.num, th.num { text-align: right; }
   .interior-card { width: 280px; bottom: 10px; left: 10px; padding: 10px 12px; }
   .ct-kpi-row { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Smart Factory 3D Stage Popover & Interactive HUD Badges */
+.st-label.is-interactive {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.st-label.is-interactive:hover {
+  background: #1d4ed8;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+}
+
+.fac-stage-pop {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 288px;
+  max-height: 70%;
+  overflow-y: auto;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(8px);
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+  z-index: 25;
+}
+.fac-pop-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+}
+.fac-pop-badge.is-ok { background: #dcfce7; color: #166534; }
+.fac-pop-badge.is-warn { background: #fef3c7; color: #92400e; }
+.fac-pop-badge.is-down { background: #fee2e2; color: #b91c1c; }
+.fac-pop-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 11px;
+  color: #1e40af;
+}
