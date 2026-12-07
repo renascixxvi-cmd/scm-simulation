@@ -498,15 +498,27 @@ export const labelAndControlMethods = {
                   const dc = simState.nodes.DISTRIBUTOR;
                   const dm = simState.dcMetrics;
                   const whBypassed = isNodeBypassed('WHOLESALER');
+                  const isD2c = simState.modelId === 'd2c';
                   let dcText = stRef.baseLabel || '';
                   if (dc && dm) {
-                    if (stRef.stageKey === 'INBOUND') dcText = `01 입고·스캔 · +${dc.lastArrived} EA`;
-                    else if (stRef.stageKey === 'ASRS') dcText = `02 AS/RS 랙 · ${formatDcOccupancy(dc.oh, dm.capacityMax)} (${dc.oh} EA)`;
-                    else if (stRef.stageKey === 'CROSSDOCK') dcText = `03 크로스도킹 · ${dm.crossDockRate}% (${dm.lastCrossDocked} EA)`;
-                    else if (stRef.stageKey === 'SORTER') dcText = `04 자동 분류기 · 출고 ${dc.lastShipped} EA`;
-                    else if (stRef.stageKey === 'DISPATCH') {
-                      const title = whBypassed ? '05 직배송 출하' : '05 출하 도크';
-                      dcText = dc.backlog > 0 ? `${title} · 미납 ${dc.backlog}` : `${title} · 정상`;
+                    if (isD2c) {
+                      const slaPct = dm.sameDayOrders > 0
+                        ? ((dm.sameDayFulfilled / dm.sameDayOrders) * 100).toFixed(0)
+                        : '100';
+                      if (stRef.stageKey === 'INBOUND') dcText = `01 랜덤 스토우 · +${dc.lastArrived} EA`;
+                      else if (stRef.stageKey === 'ASRS') dcText = `02 AGV 파드 · ${dc.oh} EA (${dm.agvAutomation ? 'AGV 3대' : '저속'})`;
+                      else if (stRef.stageKey === 'CROSSDOCK') dcText = `03 오토배거 · 직통 ${dm.crossDockRate}%`;
+                      else if (stRef.stageKey === 'SORTER') dcText = `04 소팅봇 · ${dc.lastShipped}/${dm.fcPickCapa} EA`;
+                      else if (stRef.stageKey === 'DISPATCH') dcText = `05 캠프 도크 · SLA ${slaPct}%`;
+                    } else {
+                      if (stRef.stageKey === 'INBOUND') dcText = `01 입고·스캔 · +${dc.lastArrived} EA`;
+                      else if (stRef.stageKey === 'ASRS') dcText = `02 AS/RS 랙 · ${formatDcOccupancy(dc.oh, dm.capacityMax)} (${dc.oh} EA)`;
+                      else if (stRef.stageKey === 'CROSSDOCK') dcText = `03 크로스도킹 · ${dm.crossDockRate}% (${dm.lastCrossDocked} EA)`;
+                      else if (stRef.stageKey === 'SORTER') dcText = `04 자동 분류기 · 출고 ${dc.lastShipped} EA`;
+                      else if (stRef.stageKey === 'DISPATCH') {
+                        const title = whBypassed ? '05 직배송 출하' : '05 출하 도크';
+                        dcText = dc.backlog > 0 ? `${title} · 미납 ${dc.backlog}` : `${title} · 정상`;
+                      }
                     }
                   }
                   if (stRef.el.textContent !== dcText) stRef.el.textContent = dcText;

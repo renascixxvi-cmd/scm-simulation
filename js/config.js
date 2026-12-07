@@ -117,7 +117,13 @@ export const INITIAL_DC_METRICS = {
   lastCrossDocked: 0,
   effectiveBuffer: 40,
   // 점유율(%) 표시의 분모입니다. 보관 수량 상한으로는 쓰이지 않습니다.
-  capacityMax: 320
+  capacityMax: 320,
+  // D2C 풀필먼트 전용 (traditional 모델에서는 계산에 개입하지 않음)
+  agvAutomation: false,
+  fcPickCapa: 110,
+  sameDayOrders: 0,
+  sameDayFulfilled: 0,
+  fcAutoCostAcc: 0
 };
 
 export const INITIAL_WH_METRICS = {
@@ -304,7 +310,7 @@ export const SUPPLY_CHAIN_MODELS = {
     },
     run: { posSharing: true, processOpen: false },
     metrics: {
-      dc: { crossDockRate: 55 },
+      dc: { crossDockRate: 55, agvAutomation: true, fcPickCapa: 110 },
       ret: { onlineShare: 90, lostSalesRate: 60 }
     },
     nodes: {

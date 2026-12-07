@@ -213,6 +213,14 @@ test('models: D2C model bypasses WHOLESALER with zero cost/OH and B2B enables pr
   assert.equal(simState.nodes.WHOLESALER.costAcc, 0);
   assert.equal(simState.pipelines.DC_TO_WH.length, 0);
   assert.ok(simState.nodes.RETAILER.fulfilledAcc > 0);
+  // D2C Fulfillment Center AGV automation & Same-Day SLA metrics
+  assert.equal(simState.dcMetrics.agvAutomation, true);
+  assert.equal(simState.dcMetrics.fcPickCapa, 110);
+  assert.ok(simState.dcMetrics.sameDayOrders > 0);
+  assert.ok(simState.dcMetrics.fcAutoCostAcc > 0);
+  simState.dcMetrics.agvAutomation = false;
+  advanceTurn();
+  assert.equal(simState.dcMetrics.fcPickCapa, 65);
 
   applySupplyChainModel('b2b_mto');
   assert.equal(simState.facMetrics.processOpen, true);

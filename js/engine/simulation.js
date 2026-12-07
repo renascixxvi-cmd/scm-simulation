@@ -298,6 +298,10 @@ export function initSim(preserveSettings = true) {
   simState.dcMetrics.effectiveBuffer = Math.round(
     simState.nodes.DISTRIBUTOR.safetyStock * (1 - simState.dcMetrics.crossDockRate / DC.initBufferDivisor)
   );
+  simState.dcMetrics.sameDayOrders = 0;
+  simState.dcMetrics.sameDayFulfilled = 0;
+  simState.dcMetrics.fcAutoCostAcc = 0;
+  simState.dcMetrics.fcPickCapa = simState.dcMetrics.agvAutomation ? 110 : 65;
 
   simState.whMetrics.accumDemand = 0;
   simState.whMetrics.lastOrderBatch = RESET.flowQty;
@@ -454,15 +458,31 @@ export function advanceTurn() {
   dc.lastIncomingOrder = whOrder;
   dc.demandAcc += whOrder;
   const dcNeed = whOrder + dc.backlog;
-  const dcCrossShip = Math.min(dcCrossQty, dcNeed);
+  const isD2cFc = simState.modelId === 'd2c';
+  const fcCapa = isD2cFc
+    ? (simState.dcMetrics.agvAutomation ? 110 : 65)
+    : Number.POSITIVE_INFINITY;
+  simState.dcMetrics.fcPickCapa = isD2cFc ? fcCapa : 110;
+  const dcEffectiveNeed = Math.min(dcNeed, fcCapa);
+
+  const dcCrossShip = Math.min(dcCrossQty, dcEffectiveNeed);
   const dcRemCross = dcCrossQty - dcCrossShip;
   dc.oh += dcRemCross;
-  const dcStorageShip = Math.min(dc.oh, dcNeed - dcCrossShip);
+  const dcStorageShip = Math.min(dc.oh, dcEffectiveNeed - dcCrossShip);
   dc.oh -= dcStorageShip;
   const dcTotalShip = dcCrossShip + dcStorageShip;
   dc.backlog = dcNeed - dcTotalShip;
   dc.lastShipped = dcTotalShip;
   dc.fulfilledAcc += Math.min(whOrder, dcTotalShip);
+  if (isD2cFc) {
+    simState.dcMetrics.sameDayOrders += whOrder;
+    simState.dcMetrics.sameDayFulfilled += Math.min(whOrder, dcTotalShip);
+    if (simState.dcMetrics.agvAutomation) {
+      const autoCost = 18;
+      simState.dcMetrics.fcAutoCostAcc += autoCost;
+      dc.costAcc += autoCost;
+    }
+  }
   const dcOutPipe = whBypassed ? 'WH_TO_RET' : 'DC_TO_WH';
   if (dcCrossShip > 0) {
     dispatchPacket(dcOutPipe, dcCrossShip, t, Math.max(LEAD_TIME.minTurns, dc.plannedLT - DC.crossDockLtSaved));

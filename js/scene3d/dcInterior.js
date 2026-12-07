@@ -4,6 +4,7 @@
 
 import { getIndustryNodeInteriorMeta } from '../config.js';
 import { isNodeBypassed } from '../engine/simulation.js';
+import { makeD2cFcFloorTexture, buildD2cFulfillmentGroup, animateD2cFulfillment } from './dcFulfillment3d.js';
 
 const THREE = globalThis.THREE;
 
@@ -151,6 +152,19 @@ export const dcInteriorMethods = {
     floorPlane.position.set(0, 0.248, 0);
     g.add(floorPlane);
 
+    // Separate standard DC equipment group vs Coupang/Amazon D2C Fulfillment Center group
+    this.dcStandardGroup = new THREE.Group();
+    g.add(this.dcStandardGroup);
+    const sg = this.dcStandardGroup;
+
+    const d2cBuilt = buildD2cFulfillmentGroup(
+      g,
+      (mesh, op) => this.addEdges(mesh, op),
+      (hex) => this.createWorkerMesh(hex)
+    );
+    this.dcD2cFcGroup = d2cBuilt.group;
+    this.dcD2cFcAnim = d2cBuilt.anim;
+
     // Reset DC animation refs & click hit targets
     this.dcZoneHits = [];
     this.anim.dcSorterBoxes = [];
@@ -197,14 +211,14 @@ export const dcInteriorMethods = {
     const inWorker = this.createWorkerMesh(0x2563eb);
     inWorker.position.set(-2.55, 0.24, -1.02);
     inWorker.rotation.y = Math.PI;
-    g.add(inBelt, scanArch, inLaser, inWorker);
+    sg.add(inBelt, scanArch, inLaser, inWorker);
     this.anim.dcInboundLaser = inLaserMat;
 
     const smallBoxGeo = new THREE.BoxGeometry(0.28, 0.22, 0.28);
     for (let i = 0; i < 3; i += 1) {
       const b = new THREE.Mesh(smallBoxGeo, this.mats.kraft);
       b.position.set(-2.7 + i * 0.45, 0.66, -1.45);
-      g.add(b);
+      sg.add(b);
       this.anim.dcInboundBoxes.push({ mesh: b, phase: i / 3 });
     }
     addZoneHit('INBOUND', -2.15, -1.45, 1.55, 1.0);
@@ -213,7 +227,7 @@ export const dcInteriorMethods = {
     // ZONE 02: 3-TIER OPEN AS/RS PALLET RACKS + STACKER CRANE + OCCUPANCY GAUGE
     // =====================================================================
     [-2.42, -1.28].forEach((rx) => {
-      g.add(createOpenPalletRack(rx, 0.55, rackUprightMat, rackBeamMat));
+      sg.add(createOpenPalletRack(rx, 0.55, rackUprightMat, rackBeamMat));
     });
 
     // Re-layout pre-allocated dcRackStockGroup cleanly onto the 3 open rack tiers
@@ -227,7 +241,7 @@ export const dcInteriorMethods = {
         box.position.set(aisle, 0.80 + tier * 0.56, -0.45 + col * 0.56);
       });
     }
-    g.add(this.anim.dcRackStockGroup);
+    sg.add(this.anim.dcRackStockGroup);
 
     // AS/RS Stacker Crane running between the two open racks (x = -1.85)
     const stacker = new THREE.Group();
@@ -241,7 +255,7 @@ export const dcInteriorMethods = {
     carriage.position.set(0, 0.85, 0);
     stacker.add(mast, carriage);
     stacker.position.set(-1.85, 0, 0.55);
-    g.add(stacker);
+    sg.add(stacker);
     this.anim.dcStacker = { group: stacker, carriage, box: stackBox };
 
     // Live vertical Occupancy Gauge Bar on rack end-post
@@ -253,7 +267,7 @@ export const dcInteriorMethods = {
     const gaugeFillMat = new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x10b981, emissiveIntensity: 0.55 });
     const gaugeFill = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.55, 0.12), gaugeFillMat);
     gaugeFill.position.set(-1.0, 1.08, 1.82);
-    g.add(gaugeBg, gaugeFill);
+    sg.add(gaugeBg, gaugeFill);
     this.anim.dcOccGauge = { mesh: gaugeFill, mat: gaugeFillMat };
     addZoneHit('ASRS', -1.85, 0.55, 1.95, 2.75);
 
@@ -266,13 +280,13 @@ export const dcInteriorMethods = {
     );
     cdBelt.position.set(-0.08, 0.48, -1.45);
     this.addEdges(cdBelt, 0.3);
-    g.add(cdBelt);
+    sg.add(cdBelt);
 
     const cdBoxMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
     for (let i = 0; i < 6; i += 1) {
       const cb = new THREE.Mesh(smallBoxGeo, cdBoxMat);
       cb.position.set(-1.25 + (i / 6) * 2.35, 0.66, -1.45);
-      g.add(cb);
+      sg.add(cb);
       this.anim.dcCrossBoxes.push({ mesh: cb, phase: i / 6 });
     }
 
@@ -292,7 +306,7 @@ export const dcInteriorMethods = {
       parcel.position.y = 0.23;
       agv.add(body, led, parcel);
       agv.position.set(0.05, 0.34, -0.35 + i * 1.45);
-      g.add(agv);
+      sg.add(agv);
       this.anim.dcAgvs.push({ mesh: agv, parcel, phase: i * 0.5, laneZ: -0.35 + i * 1.45 });
     }
     addZoneHit('CROSSDOCK', 0.0, -0.95, 2.0, 1.25);
@@ -309,7 +323,7 @@ export const dcInteriorMethods = {
       new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 })
     );
     sortArch.position.set(1.38, 0.88, -0.85);
-    g.add(sorter, sortArch);
+    sg.add(sorter, sortArch);
 
     // 2 Mechanical Diverter Paddles swinging parcels into Outbound Dispatch Chutes
     [0.05, 1.15].forEach((dz, idx) => {
@@ -326,14 +340,14 @@ export const dcInteriorMethods = {
       );
       paddle.position.x = 0.28;
       pivot.add(paddle);
-      g.add(chute, pivot);
+      sg.add(chute, pivot);
       this.anim.dcDiverters.push({ pivot, phase: idx * 0.5 });
     });
 
     for (let i = 0; i < 10; i += 1) {
       const b = new THREE.Mesh(smallBoxGeo, i % 3 === 0 ? cdBoxMat : this.mats.kraft);
       b.position.set(1.38, 0.70, -1.75 + (i / 10) * 3.5);
-      g.add(b);
+      sg.add(b);
       this.anim.dcSorterBoxes.push({ mesh: b, phase: i / 10 });
     }
     addZoneHit('SORTER', 1.38, 0.0, 1.1, 3.6);
@@ -346,7 +360,7 @@ export const dcInteriorMethods = {
       const p = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.36), dispMat);
       p.position.set(2.58, 0.38 + (i % 2) * 0.30, -0.55 + Math.floor(i / 2) * 0.82);
       p.visible = i < 3;
-      g.add(p);
+      sg.add(p);
       this.anim.dcDispatchPallets.push(p);
     }
     const dispBeaconMat = new THREE.MeshStandardMaterial({
@@ -357,7 +371,7 @@ export const dcInteriorMethods = {
     const dispWorker = this.createWorkerMesh(0x10b981);
     dispWorker.position.set(2.55, 0.24, 1.65);
     dispWorker.rotation.y = Math.PI;
-    g.add(dispBeacon, dispWorker);
+    sg.add(dispBeacon, dispWorker);
     this.anim.dcDispatchBeacon = { mesh: dispBeacon, mat: dispBeaconMat };
     addZoneHit('DISPATCH', 2.55, 0.55, 1.0, 2.8);
 
@@ -373,13 +387,20 @@ export const dcInteriorMethods = {
 
   syncDcVisualState(state) {
     const modelId = state.modelId || 'traditional';
+    const isD2c = modelId === 'd2c';
     const whBypassed = isNodeBypassed('WHOLESALER');
 
-    // 1. Update 5-zone DC floor texture per (modelId, whBypassed)
+    // Switch between Standard 5-Zone DC and Coupang/Amazon D2C Fulfillment Center
+    if (this.dcStandardGroup) this.dcStandardGroup.visible = !isD2c;
+    if (this.dcD2cFcGroup) this.dcD2cFcGroup.visible = isD2c;
+
+    // 1. Update 5-zone DC/FC floor texture per (modelId, whBypassed)
     if (this.dcFloorMat && this.dcFloorTextures) {
-      const key = `${modelId}|${whBypassed ? 1 : 0}`;
+      const key = isD2c ? 'd2c_fc' : `${modelId}|${whBypassed ? 1 : 0}`;
       if (!this.dcFloorTextures[key]) {
-        this.dcFloorTextures[key] = makeDcFloorTexture(modelId, whBypassed);
+        this.dcFloorTextures[key] = isD2c
+          ? makeD2cFcFloorTexture()
+          : makeDcFloorTexture(modelId, whBypassed);
       }
       if (this.dcFloorMat.map !== this.dcFloorTextures[key]) {
         this.dcFloorMat.map = this.dcFloorTextures[key];
@@ -412,6 +433,10 @@ export const dcInteriorMethods = {
   },
 
   animateDcInterior(simState, timeSec, dt, runMult) {
+    if (simState.modelId === 'd2c' && this.dcD2cFcAnim) {
+      animateD2cFulfillment(this.dcD2cFcAnim, simState, timeSec, dt, runMult);
+      return;
+    }
     const dm = simState.dcMetrics;
     const dcNode = simState.nodes.DISTRIBUTOR;
     const cd = dm ? dm.crossDockRate : 20;

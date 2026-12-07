@@ -28,6 +28,29 @@ const ZONE_INFO = {
   }
 };
 
+const D2C_FC_ZONE_INFO = {
+  INBOUND: {
+    title: '01 랜덤 스토우 (Random Stow)',
+    desc: '쿠팡/아마존 방식: 입고 상품을 빈 선반에 즉시 랜덤 진열하고 바코드로 위치를 자동 매핑해 적치 시간을 단축합니다.'
+  },
+  ASRS: {
+    title: '02 AGV Kiva 파드 (Goods-to-Person)',
+    desc: '작업자가 걸어 다니지 않고 오렌지 AGV 로봇이 선반(Pod)을 통째로 들어 올려 피킹 스테이션으로 운반합니다.'
+  },
+  CROSSDOCK: {
+    title: '03 오토배거 · 자동 송장 (Auto-Bagger)',
+    desc: '피킹 완료된 상품을 폴리백/로켓박스로 자동 포장하고 운송장 바코드를 고속 부착합니다.'
+  },
+  SORTER: {
+    title: '04 소팅봇 아레나 (Sorting Bot)',
+    desc: '쿠팡 대구 FC 방식: 틸트-트레이 소팅봇들이 운송장을 인식해 수도권·경기·지방·새벽 4개 캠프 슈트로 자동 투하합니다.'
+  },
+  DISPATCH: {
+    title: '05 로켓 캠프 롤테이너 도크',
+    desc: '캠프별로 분류된 택배를 롤테이너 케이지에 적재해 당일/새벽 출차합니다. 처리 용량(fcPickCapa)을 넘기면 익일 이월됩니다.'
+  }
+};
+
 let activeDcZoneId = null;
 let onMutateHook = null;
 
@@ -68,11 +91,15 @@ function renderDcZonePopover() {
   const ctrlEl = getEl('dc-pop-ctrls');
   if (!titleEl || !kpiEl || !ctrlEl) return;
 
-  const info = ZONE_INFO[activeDcZoneId] || ZONE_INFO.CROSSDOCK;
+  const isD2c = simState.modelId === 'd2c';
+  const info = (isD2c ? D2C_FC_ZONE_INFO[activeDcZoneId] : ZONE_INFO[activeDcZoneId]) || ZONE_INFO.CROSSDOCK;
   const dc = simState.nodes.DISTRIBUTOR;
   const dm = simState.dcMetrics;
   const occ = formatDcOccupancy(dc.oh, dm.capacityMax);
   const whBypassed = isNodeBypassed('WHOLESALER');
+  const slaPct = dm.sameDayOrders > 0
+    ? ((dm.sameDayFulfilled / dm.sameDayOrders) * 100).toFixed(1)
+    : '100.0';
 
   titleEl.textContent = info.title;
   if (descEl) descEl.textContent = info.desc;
@@ -80,6 +107,9 @@ function renderDcZonePopover() {
     if (dc.backlog > 0) {
       badgeEl.textContent = `출하 지연 (${dc.backlog} EA)`;
       badgeEl.className = 'fac-pop-badge is-down';
+    } else if (isD2c) {
+      badgeEl.textContent = `당일 SLA ${slaPct}%`;
+      badgeEl.className = 'fac-pop-badge is-ok';
     } else if (whBypassed) {
       badgeEl.textContent = '직배송 활성';
       badgeEl.className = 'fac-pop-badge is-ok';
@@ -89,14 +119,32 @@ function renderDcZonePopover() {
     }
   }
 
-  kpiEl.innerHTML = `
-    <div class="int-kpi"><span>직전 입고</span><strong>${dc.lastArrived} EA</strong></div>
-    <div class="int-kpi"><span>랙 보관 (OH)</span><strong>${dc.oh} EA (${occ})</strong></div>
-    <div class="int-kpi"><span>크로스도킹</span><strong>${dm.lastCrossDocked} EA (${dm.crossDockRate}%)</strong></div>
-    <div class="int-kpi"><span>직전 출고 / OO</span><strong>${dc.lastShipped} / ${getNodeOO('DISTRIBUTOR')} EA</strong></div>
-  `;
+  kpiEl.innerHTML = isD2c
+    ? `
+      <div class="int-kpi"><span>당일 출고율 (SLA)</span><strong>${slaPct}%</strong></div>
+      <div class="int-kpi"><span>FC 피킹·분류 한도</span><strong>${dc.lastShipped} / ${dm.fcPickCapa} EA</strong></div>
+      <div class="int-kpi"><span>파드 보관 (OH)</span><strong>${dc.oh} EA (${occ})</strong></div>
+      <div class="int-kpi"><span>자동화 누적비</span><strong>$${Math.round(dm.fcAutoCostAcc || 0).toLocaleString()}</strong></div>
+    `
+    : `
+      <div class="int-kpi"><span>직전 입고</span><strong>${dc.lastArrived} EA</strong></div>
+      <div class="int-kpi"><span>랙 보관 (OH)</span><strong>${dc.oh} EA (${occ})</strong></div>
+      <div class="int-kpi"><span>크로스도킹</span><strong>${dm.lastCrossDocked} EA (${dm.crossDockRate}%)</strong></div>
+      <div class="int-kpi"><span>직전 출고 / OO</span><strong>${dc.lastShipped} / ${getNodeOO('DISTRIBUTOR')} EA</strong></div>
+    `;
+
+  const agvRow = isD2c
+    ? `
+      <label class="toggle-wrap toggle-row" style="margin-bottom:4px;">
+        <span>AGV · 소팅봇 자동화 (한도 65↔110 EA, $18/턴)</span>
+        <input id="dc-pop-agv" type="checkbox" ${dm.agvAutomation ? 'checked' : ''} />
+        <span class="switch"></span>
+      </label>
+    `
+    : '';
 
   ctrlEl.innerHTML = `
+    ${agvRow}
     <div class="slider-item">
       <div class="slider-head"><span>크로스도킹 비율</span><strong class="tabular">${dm.crossDockRate}%</strong></div>
       <input id="dc-pop-cd" type="range" min="0" max="80" step="5" value="${dm.crossDockRate}" />
@@ -121,6 +169,16 @@ function renderDcZonePopover() {
     if (typeof onMutateHook === 'function') onMutateHook();
     renderDcZonePopover();
   };
+
+  const agvEl = getEl('dc-pop-agv');
+  if (agvEl) {
+    agvEl.addEventListener('change', (e) => {
+      dm.agvAutomation = e.target.checked;
+      dm.fcPickCapa = dm.agvAutomation ? 110 : 65;
+      syncAll();
+      showToast(dm.agvAutomation ? 'AGV·소팅봇 자동화 ON (처리 한도 110 EA)' : 'AGV·소팅봇 OFF (수동 처리 한도 65 EA)');
+    });
+  }
 
   getEl('dc-pop-cd').addEventListener('input', (e) => {
     dm.crossDockRate = Number(e.target.value);
