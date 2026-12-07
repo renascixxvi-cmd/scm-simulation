@@ -186,6 +186,34 @@ export const FACTORY = {
   overtimeUnitCost: 1.2
 };
 
+// 공정 오픈 모드가 꺼져 있으면 아래 값은 생산과 비용에 들어가지 않습니다.
+// 한 턴의 작업시간은 60분입니다.
+// 공정 능력(EA/턴) = floor(작업자 × 속도배율 × 60 / 단위가공시간(분)).
+// 특근이면 그 능력에 OEE.overtimeCapaMultiplier(1.2)를 곱합니다.
+// 인건비는 모드가 켜진 턴에만, 그 턴의 작업자 수 × workerCostPerTurn.
+// 수리비는 그 턴에 고장 중인 공정 하나당 repairCostPerTurn.
+// 고장·불량 난수는 수요 시드와 다른 스트림입니다.
+export const PROCESS_OPEN = {
+  turnMinutes: 60,
+  workerCostPerTurn: 4,
+  repairCostPerTurn: 25,
+  limits: {
+    processTime: { min: 1, max: 20 },
+    speed: { min: 0.5, max: 2 },
+    workers: { min: 0, max: 12 },
+    failureProb: { min: 0, max: 0.3 },
+    repairTime: { min: 1, max: 8 },
+    defectRate: { min: 0, max: 0.3 }
+  },
+  stages: [
+    { id: 'INPUT', name: '투입', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'MACHINE', name: '가공', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'ASSEMBLY', name: '조립', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'INSPECT', name: '검사', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2, hasDefect: true, defectRate: 0.05 },
+    { id: 'PACK', name: '포장', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 }
+  ]
+};
+
 export const DC = {
   bufferFloor: 0.25,
   bufferCrossDockWeight: 0.7,

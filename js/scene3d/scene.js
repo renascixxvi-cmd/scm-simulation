@@ -1108,12 +1108,13 @@ export class SupplyChain3D {
           }
 
           g.add(this.anim.facWipGroup, this.anim.facRejectGroup);
+          this.anim.facStationXs = [-2.4, -1.2, 0.0, 1.2, 2.4];
           this.stationAnchors.FACTORY = {
-            A: { label: 'A. CNC 가공', pos: new THREE.Vector3(-2.4, 1.8, -1.1) },
-            B: { label: 'B. 셋업/병목', pos: new THREE.Vector3(-1.2, 2.0, -1.1) },
-            C: { label: 'C. 조립', pos: new THREE.Vector3(0.0, 1.8, -1.1) },
-            D: { label: 'D. 검사/불량', pos: new THREE.Vector3(1.2, 1.8, -1.1) },
-            E: { label: 'E. 포장출하', pos: new THREE.Vector3(2.4, 1.8, -1.1) }
+            INPUT: { label: '투입', pos: new THREE.Vector3(-2.4, 1.8, -1.1) },
+            MACHINE: { label: '가공', pos: new THREE.Vector3(-1.2, 2.0, -1.1) },
+            ASSEMBLY: { label: '조립', pos: new THREE.Vector3(0.0, 1.8, -1.1) },
+            INSPECT: { label: '검사', pos: new THREE.Vector3(1.2, 1.8, -1.1) },
+            PACK: { label: '포장', pos: new THREE.Vector3(2.4, 1.8, -1.1) }
           };
         }
 
@@ -1660,6 +1661,7 @@ export class SupplyChain3D {
               layer.appendChild(sEl);
               this.stationLabelRefs[id].push({
                 el: sEl,
+                baseLabel: st.label,
                 worldPos: new THREE.Vector3(
                   st.pos.x + NODE_META[id].pos.x,
                   st.pos.y,
@@ -1966,6 +1968,24 @@ export class SupplyChain3D {
                 stRef.lastDisplay = wantStDisplay;
               }
               if (showStations) {
+                if (id === 'FACTORY') {
+                  const fm = simState.facMetrics;
+                  const stage = (fm.stages || [])[i];
+                  let text = stRef.baseLabel || '';
+                  if (fm.processOpen && stage) {
+                    const flag = stage.downThisTurn
+                      ? '고장'
+                      : (fm.openBottleneckId === stage.id ? '병목' : '가동');
+                    const wipBit = stage.id === 'INPUT' ? '' : ` ${stage.wip}`;
+                    text = `${stage.name}${wipBit} ${flag}`;
+                  }
+                  if (stRef.el.textContent !== text) stRef.el.textContent = text;
+                  stRef.el.classList.toggle('is-down', Boolean(fm.processOpen && stage && stage.downThisTurn));
+                  stRef.el.classList.toggle(
+                    'is-bottleneck',
+                    Boolean(fm.processOpen && stage && !stage.downThisTurn && fm.openBottleneckId === stage.id)
+                  );
+                }
                 v.copy(stRef.worldPos).project(this.camera);
                 const sx = (v.x * 0.5 + 0.5) * w;
                 const sy = (-v.y * 0.5 + 0.5) * h;
@@ -2068,7 +2088,12 @@ export class SupplyChain3D {
           setPoolCount(this.stockPools.retShelf, retCount);
 
           // Factory Quality Q defect boxes (higher defect rate -> more red reject boxes)
-          const defectRate = Math.max(0, 100 - state.facMetrics.baseQ);
+          const openInspect = state.facMetrics.processOpen
+            ? (state.facMetrics.stages || []).find((stage) => stage.hasDefect)
+            : null;
+          const defectRate = openInspect
+            ? Math.round((openInspect.defectRate || 0) * 100)
+            : Math.max(0, 100 - state.facMetrics.baseQ);
           const rejectCount = defectRate <= 1 ? 0 : Math.min(8, Math.max(1, Math.round(defectRate / 3.5)));
           setPoolCount(this.stockPools.facReject, rejectCount);
 
@@ -2517,7 +2542,8 @@ export class SupplyChain3D {
                 this.anim.facStarveBulb.mat.emissiveIntensity = 0.7 + 1.8 * (0.5 + 0.5 * Math.sin(timeSec * 9.0));
               }
             }
-            const speedBoost = isStarved ? 0.15 : (fm.overtime ? 1.35 : 1.0);
+            const lineDown = Boolean(fm.processOpen && (fm.stages || []).some((stage) => stage.downThisTurn));
+            const speedBoost = (isStarved || lineDown) ? 0.15 : (fm.overtime ? 1.35 : 1.0);
             this.anim.facConveyorBoxes.forEach((b) => {
               const u = (b.phase + timeSec * 0.25 * speedBoost * Math.max(0.5, runMult)) % 1;
               b.mesh.position.x = -2.6 + u * 5.2;
@@ -2526,9 +2552,22 @@ export class SupplyChain3D {
               arm.rotation.z = Math.sin(timeSec * 3.8 * speedBoost + idx) * (isStarved ? 0.1 : 0.45);
             });
             if (this.anim.facWarnLight) {
-              const freq = 2.5 + fm.setupLossPct * 0.38;
-              const pulse = 0.5 + 0.5 * Math.sin(timeSec * freq);
-              this.anim.facWarnLight.light.intensity = (0.3 + fm.setupLossPct * 0.09) * pulse;
+              const xs = this.anim.facStationXs || [-2.4, -1.2, 0, 1.2, 2.4];
+              let warnIdx = 1;
+              if (fm.processOpen && fm.stages && fm.stages.length) {
+                const found = fm.stages.findIndex((stage) => stage.id === fm.openBottleneckId);
+                if (found >= 0) warnIdx = found;
+                const down = fm.stages.some((stage) => stage.downThisTurn);
+                const pulse = 0.5 + 0.5 * Math.sin(timeSec * (down ? 9 : 3));
+                this.anim.facWarnLight.light.intensity = down ? (1.4 * pulse) : (0.35 * pulse);
+              } else {
+                const freq = 2.5 + fm.setupLossPct * 0.38;
+                const pulse = 0.5 + 0.5 * Math.sin(timeSec * freq);
+                this.anim.facWarnLight.light.intensity = (0.3 + fm.setupLossPct * 0.09) * pulse;
+              }
+              const x = xs[warnIdx];
+              this.anim.facWarnLight.bulb.position.x = x;
+              this.anim.facWarnLight.light.position.x = x;
             }
           }
 

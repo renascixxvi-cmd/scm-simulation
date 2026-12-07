@@ -1,6 +1,7 @@
 // 소비자 수요. CV 0·정규이면 sin 흔들림만 있는 기존 식입니다.
 // CV>0 정규, 또는 포아송이면 시드 난수를 시나리오 평균 위에 얹습니다.
-// 난수는 이 파일에서만 소비합니다. 다른 엔진이 rng를 부르면 수열이 밀립니다.
+// 수요 난수는 이 파일에서만 소비합니다. 다른 엔진이 이 rng를 부르면 수열이 밀립니다.
+// 공정 고장·불량은 deriveProcessSeed로 갈라진 다른 스트림을 씁니다.
 
 import { DEMAND, DEMAND_RANDOM } from '../config.js';
 import { randn, poisson } from './rng.js';

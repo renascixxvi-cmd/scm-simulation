@@ -1,6 +1,6 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
-import { simState, initSim, recalcFactoryOEE } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -10,7 +10,8 @@ import {
   focusInterior,
   exitInterior,
   setMainTab,
-  setCtSubTab
+  setCtSubTab,
+  applyProcessOpen
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
 
@@ -155,11 +156,17 @@ export function bindEvents(commitTurn) {
   });
   getEl('insp-sld-lot').addEventListener('input', (e) => {
     simState.facMetrics.lotSize = Number(e.target.value);
-    recalcFactoryOEE(); syncAllUI();
+    syncFactoryDerived(); syncAllUI();
+  });
+  getEl('insp-chk-process').addEventListener('change', (e) => {
+    applyProcessOpen(e.target.checked);
+    showToast(e.target.checked
+      ? '공정 오픈 모드: 투입 → 가공 → 조립 → 검사 → 포장'
+      : '공정 오픈 모드를 껐습니다. 다음 턴부터 기존 생산식입니다.');
   });
   getEl('insp-chk-overtime').addEventListener('change', (e) => {
     simState.facMetrics.overtime = e.target.checked;
-    recalcFactoryOEE();
+    syncFactoryDerived();
     if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
     syncAllUI();
     showToast(e.target.checked ? '긴급 특근 가동 (유효 Capa +20%)' : '긴급 특근 해제');
@@ -211,11 +218,11 @@ export function bindEvents(commitTurn) {
   getEl('ct-sup-chk-oo').addEventListener('change', (e) => { simState.nodes.SUPPLIER.trackOO = e.target.checked; syncAllUI(); });
   getEl('ct-sup-chk-disrupt').addEventListener('change', (e) => { simState.disruption = e.target.checked; if (sceneRef.current) sceneRef.current.syncTurnState(simState); syncAllUI(); });
 
-  getEl('ct-fac-sld-lot').addEventListener('input', (e) => { simState.facMetrics.lotSize = Number(e.target.value); recalcFactoryOEE(); syncAllUI(); });
-  getEl('ct-fac-chk-ot').addEventListener('change', (e) => { simState.facMetrics.overtime = e.target.checked; recalcFactoryOEE(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
-  getEl('ct-fac-sld-a').addEventListener('input', (e) => { simState.facMetrics.baseA = Number(e.target.value); recalcFactoryOEE(); syncAllUI(); });
-  getEl('ct-fac-sld-p').addEventListener('input', (e) => { simState.facMetrics.baseP = Number(e.target.value); recalcFactoryOEE(); syncAllUI(); });
-  getEl('ct-fac-sld-q').addEventListener('input', (e) => { simState.facMetrics.baseQ = Number(e.target.value); recalcFactoryOEE(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
+  getEl('ct-fac-sld-lot').addEventListener('input', (e) => { simState.facMetrics.lotSize = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
+  getEl('ct-fac-chk-ot').addEventListener('change', (e) => { simState.facMetrics.overtime = e.target.checked; syncFactoryDerived(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
+  getEl('ct-fac-sld-a').addEventListener('input', (e) => { simState.facMetrics.baseA = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
+  getEl('ct-fac-sld-p').addEventListener('input', (e) => { simState.facMetrics.baseP = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
+  getEl('ct-fac-sld-q').addEventListener('input', (e) => { simState.facMetrics.baseQ = Number(e.target.value); syncFactoryDerived(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
   getEl('ct-fac-sld-lt').addEventListener('input', (e) => { simState.nodes.FACTORY.plannedLT = Number(e.target.value); syncAllUI(); });
   getEl('ct-fac-sld-ss').addEventListener('input', (e) => { simState.nodes.FACTORY.safetyStock = Number(e.target.value); syncAllUI(); });
   getEl('ct-fac-sld-batch').addEventListener('input', (e) => { simState.nodes.FACTORY.batchSize = Number(e.target.value); syncAllUI(); });
