@@ -164,6 +164,39 @@ export function isNodeBypassed(nodeId) {
   return Array.isArray(simState.bypassNodes) && simState.bypassNodes.includes(nodeId);
 }
 
+export function setWholesalerBypass(enabled) {
+  const next = Boolean(enabled);
+  const current = isNodeBypassed('WHOLESALER');
+  if (next === current) return next;
+  if (next) {
+    simState.bypassNodes = [...new Set([...(simState.bypassNodes || []), 'WHOLESALER'])];
+    if (simState.nodes.WHOLESALER) {
+      simState.nodes.WHOLESALER.oh = 0;
+      simState.nodes.WHOLESALER.backlog = 0;
+      simState.nodes.WHOLESALER.plannedLT = 0;
+      simState.nodes.WHOLESALER.holdCost = 0;
+      simState.nodes.WHOLESALER.boCost = 0;
+    }
+    simState.pipelines.DC_TO_WH = [];
+    if (simState.selectedNodeId === 'WHOLESALER') {
+      simState.selectedNodeId = 'DISTRIBUTOR';
+    }
+  } else {
+    simState.bypassNodes = (simState.bypassNodes || []).filter((id) => id !== 'WHOLESALER');
+    const model = getSupplyChainModel(simState.modelId);
+    const defaults = { ...DEFAULT_NODE_CONFIG.WHOLESALER, ...((model.nodes && model.nodes.WHOLESALER) || {}) };
+    if (simState.nodes.WHOLESALER) {
+      simState.nodes.WHOLESALER.oh = defaults.initOH;
+      simState.nodes.WHOLESALER.plannedLT = defaults.plannedLT;
+      simState.nodes.WHOLESALER.actualLT = defaults.plannedLT;
+      simState.nodes.WHOLESALER.safetyStock = defaults.safetyStock;
+      simState.nodes.WHOLESALER.holdCost = defaults.holdCost;
+      simState.nodes.WHOLESALER.boCost = defaults.boCost;
+    }
+  }
+  return next;
+}
+
 export function applySupplyChainModel(modelId) {
   const model = getSupplyChainModel(modelId);
   simState.modelId = model.id;

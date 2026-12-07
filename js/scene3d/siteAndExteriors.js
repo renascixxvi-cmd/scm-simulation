@@ -5,7 +5,8 @@ const THREE = globalThis.THREE;
 export const siteAndExteriorMethods = {
   buildSiteAndRoads() {
           // Expanded 74 x 46 Plinth with crisp architectural rim
-          const plinth = new THREE.Mesh(new THREE.BoxGeometry(74, 1.4, 46), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 }));
+          this.plinthMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+          const plinth = new THREE.Mesh(new THREE.BoxGeometry(74, 1.4, 46), this.plinthMat);
           plinth.position.set(0, -0.7, 0);
           plinth.receiveShadow = true;
           this.addEdges(plinth, 0.32);
@@ -58,23 +59,26 @@ export const siteAndExteriorMethods = {
             { x:  -8, z:  6.6, w: 5.2, d: 2.6, dir:  1 },
             { x:  22, z:  6.6, w: 5.0, d: 2.6, dir:  1 }
           ];
-          dockAprons.forEach((ap) => {
+          this.whApronGroup = new THREE.Group();
+          this.scene.add(this.whApronGroup);
+          dockAprons.forEach((ap, idx) => {
+            const targetParent = idx === 3 ? this.whApronGroup : this.scene;
             const m = new THREE.Mesh(new THREE.BoxGeometry(ap.w, 0.05, ap.d), apronMat);
             m.position.set(ap.x, 0.045, ap.z);
             m.receiveShadow = true;
-            this.scene.add(m);
+            targetParent.add(m);
 
             const bays = Math.max(2, Math.floor(ap.w / 1.8));
             for (let b = 0; b <= bays; b++) {
               const gx = ap.x - ap.w * 0.42 + (b / bays) * (ap.w * 0.84);
               const line = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.015, ap.d * 0.76), guideMat);
               line.position.set(gx, 0.075, ap.z);
-              this.scene.add(line);
+              targetParent.add(line);
             }
             const bZ = ap.z + (ap.dir < 0 ? -ap.d * 0.45 : ap.d * 0.45);
             const bumper = new THREE.Mesh(new THREE.BoxGeometry(ap.w * 0.88, 0.10, 0.14), bumperMat);
             bumper.position.set(ap.x, 0.10, bZ);
-            this.scene.add(bumper);
+            targetParent.add(bumper);
           });
 
           // Retailer Front Crosswalk, Parking Stripes & Pedestrian Bollards
@@ -96,13 +100,15 @@ export const siteAndExteriorMethods = {
             this.scene.add(bol);
           });
 
-          // Routes: 5 interconnected sectors
+          // Routes: 5 standard sectors + 1 D2C direct express bypass highway (DC -> RETAILER)
+          this.routeGroups = {};
           const routeDefs = [
-            { key: 'RAW_IN',     targetId: 'SUPPLIER',    pts: [[-24, 8.5], [-24, 0], [-24, -8.5]], bulk: true },
-            { key: 'SUP_TO_FAC', targetId: 'FACTORY',     pts: [[-20, -12], [-12, -12], [-4.5, -12]], bulk: true },
-            { key: 'FAC_TO_DC',  targetId: 'DISTRIBUTOR', pts: [[4.5, -12], [12, -12], [20, -12]], bulk: false },
-            { key: 'DC_TO_WH',   targetId: 'WHOLESALER',  pts: [[24, -8], [24, -1], [8, -1], [-8, -1], [-8, 6]], bulk: false },
-            { key: 'WH_TO_RET',  targetId: 'RETAILER',    pts: [[-4, 10], [8, 10], [18, 10]], bulk: false }
+            { key: 'RAW_IN',     pipeKey: 'RAW_IN',     targetId: 'SUPPLIER',    pts: [[-24, 8.5], [-24, 0], [-24, -8.5]], bulk: true },
+            { key: 'SUP_TO_FAC', pipeKey: 'SUP_TO_FAC', targetId: 'FACTORY',     pts: [[-20, -12], [-12, -12], [-4.5, -12]], bulk: true },
+            { key: 'FAC_TO_DC',  pipeKey: 'FAC_TO_DC',  targetId: 'DISTRIBUTOR', pts: [[4.5, -12], [12, -12], [20, -12]], bulk: false },
+            { key: 'DC_TO_WH',   pipeKey: 'DC_TO_WH',   targetId: 'WHOLESALER',  pts: [[24, -8], [24, -1], [8, -1], [-8, -1], [-8, 6]], bulk: false },
+            { key: 'WH_TO_RET',  pipeKey: 'WH_TO_RET',  targetId: 'RETAILER',    pts: [[-4, 10], [8, 10], [18, 10]], bulk: false },
+            { key: 'DC_TO_RET_DIRECT', pipeKey: 'WH_TO_RET', targetId: 'RETAILER', pts: [[24, -8], [24.8, -1], [23.8, 4.2], [22, 6.8]], bulk: false, isDirectBypass: true }
           ];
 
           // Shared geometries for streetlamps & lightweight ground glow pools (replaces 15 PointLights)
@@ -113,17 +119,24 @@ export const siteAndExteriorMethods = {
 
           const upVec = new THREE.Vector3(0, 1, 0);
           routeDefs.forEach((rd) => {
+            const routeGroup = new THREE.Group();
+            routeGroup.visible = !rd.isDirectBypass;
+            this.scene.add(routeGroup);
+            this.routeGroups[rd.key] = routeGroup;
+
             const vecs = rd.pts.map(([x, z]) => new THREE.Vector3(x, 0.06, z));
             const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.25);
 
             const shoulder = new THREE.Mesh(
               new THREE.TubeGeometry(curve, 36, 1.12, 4, false),
-              this.mats.pad
+              rd.isDirectBypass
+                ? new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.65 })
+                : this.mats.pad
             );
             shoulder.scale.y = 0.04;
             shoulder.position.y = -0.005;
             shoulder.receiveShadow = true;
-            this.scene.add(shoulder);
+            routeGroup.add(shoulder);
 
             const tube = new THREE.Mesh(
               new THREE.TubeGeometry(curve, 36, 0.96, 4, false),
@@ -131,13 +144,20 @@ export const siteAndExteriorMethods = {
             );
             tube.scale.y = 0.05;
             tube.receiveShadow = true;
-            this.scene.add(tube);
+            routeGroup.add(tube);
 
             const pts = curve.getPoints(28);
             const dashGeo = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x, 0.10, p.z)));
-            const dashLine = new THREE.Line(dashGeo, new THREE.LineDashedMaterial({ color: 0xf8fafc, dashSize: 0.7, gapSize: 0.6 }));
+            const dashLine = new THREE.Line(
+              dashGeo,
+              new THREE.LineDashedMaterial({
+                color: rd.isDirectBypass ? 0x38bdf8 : 0xf8fafc,
+                dashSize: 0.7,
+                gapSize: 0.6
+              })
+            );
             dashLine.computeLineDistances();
-            this.scene.add(dashLine);
+            routeGroup.add(dashLine);
 
             [0.25, 0.55, 0.8].forEach((u) => {
               const p = curve.getPointAt(u);
@@ -158,11 +178,18 @@ export const siteAndExteriorMethods = {
               const pool = new THREE.Mesh(glowPlaneGeo, this.mats.lampGlow);
               pool.position.set(lx - normal.x * 0.45, 0.09, lz - normal.z * 0.45);
               pool.visible = false;
-              this.scene.add(pole, lamp, pool);
+              routeGroup.add(pole, lamp, pool);
               this.nightLampPools.push(pool);
             });
 
-            this.routes.push({ key: rd.key, targetId: rd.targetId, curve, bulk: rd.bulk });
+            this.routes.push({
+              key: rd.key,
+              pipeKey: rd.pipeKey || rd.key,
+              targetId: rd.targetId,
+              curve,
+              bulk: rd.bulk,
+              isDirectBypass: Boolean(rd.isDirectBypass)
+            });
           });
   },
 

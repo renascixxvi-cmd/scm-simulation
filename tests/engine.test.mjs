@@ -28,7 +28,8 @@ import {
   initSim,
   advanceTurn,
   applySupplyChainModel,
-  isNodeBypassed
+  isNodeBypassed,
+  setWholesalerBypass
 } from '../js/engine/simulation.js';
 import { NODE_IDS, DEMAND, LOST_SALES_UNIT_COST, getNodeDisplayMeta } from '../js/config.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
@@ -221,4 +222,12 @@ test('models: D2C model bypasses WHOLESALER with zero cost/OH and B2B enables pr
   applySupplyChainModel('traditional');
   assert.equal(simState.modelId, 'traditional');
   assert.equal(simState.facMetrics.processOpen, false);
+
+  // Dynamic mid-stage bypass toggle in any model
+  setWholesalerBypass(true);
+  assert.equal(isNodeBypassed('WHOLESALER'), true);
+  assert.equal(simState.nodes.WHOLESALER.oh, 0);
+  setWholesalerBypass(false);
+  assert.equal(isNodeBypassed('WHOLESALER'), false);
+  assert.ok(simState.nodes.WHOLESALER.oh > 0);
 });
