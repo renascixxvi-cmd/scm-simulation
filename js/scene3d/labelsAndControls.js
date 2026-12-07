@@ -1,5 +1,5 @@
 // 3D 플로팅 라벨, 컷어웨이 가시성, 야간 모드, 카메라 및 포인터 제어
-import { NODE_IDS, NODE_META, getNodeDisplayMeta, getIndustryFactoryTheme } from '../config.js';
+import { NODE_IDS, NODE_META, getNodeDisplayMeta, getIndustryFactoryTheme, getIndustryNodeInteriorMeta } from '../config.js';
 import { simState, getPipeSum, isNodeBypassed } from '../engine/simulation.js';
 import { getNodeBullwhip } from '../engine/kpi.js';
 const THREE = globalThis.THREE;
@@ -238,6 +238,9 @@ export const labelAndControlMethods = {
           if (typeof this.applyModelTheme3D === 'function') {
             this.applyModelTheme3D(simState);
           }
+          if (typeof this.syncAllNodeIndustryInteriors === 'function') {
+            this.syncAllNodeIndustryInteriors(simState);
+          }
           this._labelsDirty = true;
   },
 
@@ -459,6 +462,12 @@ export const labelAndControlMethods = {
                     'is-bottleneck',
                     Boolean(fm.processOpen && stage && !stage.downThisTurn && fm.openBottleneckId === stage.id)
                   );
+                } else {
+                  const indMeta = getIndustryNodeInteriorMeta(id, simState.modelId);
+                  const customText = (indMeta.labels && indMeta.labels[stRef.stageKey]) || stRef.baseLabel || '';
+                  if (customText && stRef.el.textContent !== customText) {
+                    stRef.el.textContent = customText;
+                  }
                 }
                 v.copy(stRef.worldPos).project(this.camera);
                 const sx = (v.x * 0.5 + 0.5) * w;

@@ -73,7 +73,6 @@ export const modelTheme3dMethods = {
     this._buildColdchainThemeProps(this.modelThemeGroups.coldchain);
     this._buildB2bThemeProps(this.modelThemeGroups.b2b_mto);
     this._buildGlobalImportThemeProps(this.modelThemeGroups.global_import);
-    this._buildIndustryInteriorOverlays();
   },
 
   _buildIndustryInteriorOverlays() {
@@ -464,17 +463,7 @@ export const modelTheme3dMethods = {
       this.whApronGroup.visible = !whBypassed;
     }
 
-    // 5. Dynamic industry interior overlays (Supplier, DC, Retailer) & DC direct express lane
-    if (this.interiorOverlays) {
-      Object.values(this.interiorOverlays).forEach((byModel) => {
-        Object.entries(byModel).forEach(([mId, grp]) => {
-          grp.visible = mId === modelId;
-        });
-      });
-    }
-    if (this.dcDirectLaneOverlay) {
-      this.dcDirectLaneOverlay.visible = whBypassed;
-    }
+    // 5. Adjust Retailer walk-in shopper count for D2C Dark Store / B2B Receiving Bay
     if (this.anim && this.anim.retShoppers) {
       const hideShoppers = modelId === 'b2b_mto';
       this.anim.retShoppers.forEach((s, idx) => {
