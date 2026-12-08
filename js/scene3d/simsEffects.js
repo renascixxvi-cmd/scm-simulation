@@ -1,14 +1,63 @@
 // 심즈(The Sims) · 타이쿤 감성 3D 연출 모듈:
-// 1) 실시간 3D 플로팅 이벤트 말풍선 (이탈·고장·대량출고·로켓배송)
-// 2) 자동 주야간(아침·낮·노을·밤) 사이클 & 원자재 교란 시 폭풍우 빗방울 파티클
+// 1) 실시간 3D 플로팅 이벤트 말풍선 (이탈·고장·보관초과·대량출고·로켓배송)
+// 2) 턴 연동 정교한 주야간(아침·낮·노을·밤) 사이클 & 태양 궤적 + 원자재 교란 시 폭풍우 빗방울 파티클
 // 3) 건물 성장/업그레이드 외형 (특근 증축·DC 자동화 메자닌·공급자 3호 사일로·소매 드론패드)
 // 4) 살아 움직이는 야외 순찰 작업자 동선
 
-import { NODE_META } from '../config.js';
+import { NODE_META, formatSimClock } from '../config.js';
 import { isNodeBypassed } from '../engine/simulation.js';
-import { playAlert, playSuccess } from '../ui/soundFx.js';
+import {
+  playBreakdownAlert,
+  playStockoutAlert,
+  playStorageOverflowAlert,
+  playShipDispatch,
+  playSuccess,
+  playDawnChime
+} from '../ui/soundFx.js';
 
 const THREE = globalThis.THREE;
+
+const DAY_SKY_HEX = {
+  traditional: 0xf1f5f9,
+  d2c: 0xeef2ff,
+  coldchain: 0xecfeff,
+  b2b_mto: 0xe2e8f0,
+  global_import: 0xe0f2fe
+};
+
+function sampleClockKeyframes(hourFloat, daySkyHex) {
+  const frames = [
+    { h: 0.0,  sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 },
+    { h: 5.5,  sky: 0x1e293b,   sun: 0x93c5fd, dirInt: 0.40, hemiInt: 0.38, night: 0.85 },
+    { h: 6.75, sky: 0xfde68a,   sun: 0xfdba74, dirInt: 0.78, hemiInt: 0.66, night: 0.25 },
+    { h: 9.0,  sky: 0xe0f2fe,   sun: 0xfffbeb, dirInt: 0.98, hemiInt: 0.82, night: 0.0 },
+    { h: 13.0, sky: daySkyHex,  sun: 0xfffbeb, dirInt: 1.05, hemiInt: 0.88, night: 0.0 },
+    { h: 17.5, sky: 0xfdba74,   sun: 0xfb923c, dirInt: 0.82, hemiInt: 0.62, night: 0.25 },
+    { h: 19.5, sky: 0x334155,   sun: 0x818cf8, dirInt: 0.42, hemiInt: 0.40, night: 0.80 },
+    { h: 21.5, sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 },
+    { h: 24.0, sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 }
+  ];
+
+  const h = Math.max(0, Math.min(24, hourFloat));
+  for (let i = 0; i < frames.length - 1; i += 1) {
+    const a = frames[i];
+    const b = frames[i + 1];
+    if (h >= a.h && h <= b.h) {
+      const span = Math.max(1e-5, b.h - a.h);
+      const t = (h - a.h) / span;
+      return {
+        a,
+        b,
+        t,
+        dirInt: a.dirInt + (b.dirInt - a.dirInt) * t,
+        hemiInt: a.hemiInt + (b.hemiInt - a.hemiInt) * t,
+        night: a.night + (b.night - a.night) * t
+      };
+    }
+  }
+  const last = frames[frames.length - 1];
+  return { a: last, b: last, t: 0, dirInt: last.dirInt, hemiInt: last.hemiInt, night: last.night };
+}
 
 export const simsEffectMethods = {
   buildSimsEffects() {
@@ -17,6 +66,13 @@ export const simsEffectMethods = {
     this.upgradeProps = {};
     this.patrolWorkers = [];
     this._lastPopupTurn = 0;
+    this._smoothClockTurn = 0;
+    this._lastClockDay = 1;
+    this._skyA = new THREE.Color();
+    this._skyB = new THREE.Color();
+    this._sunA = new THREE.Color();
+    this._sunB = new THREE.Color();
+    this._stormColor = new THREE.Color();
 
     // 1. Storm Rain Particle System (active when simState.disruption is ON)
     const rainCount = 340;
@@ -39,8 +95,7 @@ export const simsEffectMethods = {
     this.rainParticles.visible = false;
     this.scene.add(this.rainParticles);
 
-    // 2. Tycoon Building Upgrade / Expansion Props (shown when capacity/automation scales up)
-    // Supplier 3rd bonus silo (safetyStock >= 90)
+    // 2. Tycoon Building Upgrade / Expansion Props
     const supUp = new THREE.Group();
     const sPos = NODE_META.SUPPLIER.pos;
     const s3 = new THREE.Mesh(
@@ -55,7 +110,6 @@ export const simsEffectMethods = {
     this.scene.add(supUp);
     this.upgradeProps.SUPPLIER = supUp;
 
-    // Factory expansion wing + overtime floodlights (overtime or processOpen ON)
     const facUp = new THREE.Group();
     const fPos = NODE_META.FACTORY.pos;
     const wing = new THREE.Mesh(
@@ -74,7 +128,6 @@ export const simsEffectMethods = {
     this.scene.add(facUp);
     this.upgradeProps.FACTORY = facUp;
 
-    // DC / FC automated mezzanine crown + antenna array (agvAutomation or safetyStock >= 90)
     const dcUp = new THREE.Group();
     const dPos = NODE_META.DISTRIBUTOR.pos;
     const mezz = new THREE.Mesh(
@@ -93,7 +146,6 @@ export const simsEffectMethods = {
     this.scene.add(dcUp);
     this.upgradeProps.DISTRIBUTOR = dcUp;
 
-    // Retailer rooftop express drone pad (onlineShare >= 60)
     const retUp = new THREE.Group();
     const rPos = NODE_META.RETAILER.pos;
     const rPad = new THREE.Mesh(
@@ -132,7 +184,6 @@ export const simsEffectMethods = {
     const meta = NODE_META[nodeId];
     if (!layer || !meta) return;
 
-    // Cap active floating popups for clean performance
     while (this.floatingPopups.length >= 10) {
       const oldest = this.floatingPopups.shift();
       if (oldest && oldest.el) oldest.el.remove();
@@ -161,44 +212,57 @@ export const simsEffectMethods = {
     if (!state || state.turn <= 0 || state.turn === this._lastPopupTurn) return;
     this._lastPopupTurn = state.turn;
 
-    let hadAlert = false;
-    let hadGood = false;
+    let hadBreakdown = false;
+    let hadStockout = false;
+    let hadStorageIssue = false;
+    let hadShip = false;
+    let hadSuccess = false;
 
     const ret = state.nodes.RETAILER;
     const rm = state.retMetrics;
     if (rm && rm.lastLostSales > 0) {
       this.spawnFloatingPopup('RETAILER', `💢 이탈 -${rm.lastLostSales} EA`, 'danger');
-      hadAlert = true;
+      hadStockout = true;
     } else if (ret && ret.lastShipped >= 50) {
       this.spawnFloatingPopup('RETAILER', `🛒 +${ret.lastShipped} 판매`, 'ok');
-      hadGood = true;
+      hadSuccess = true;
     }
 
     const fm = state.facMetrics;
     const downStage = fm && fm.processOpen && (fm.stages || []).find((s) => s.downThisTurn);
     if (downStage) {
       this.spawnFloatingPopup('FACTORY', `🔧 ${downStage.name} 수리(${downStage.downRemaining}T)`, 'danger');
-      hadAlert = true;
+      hadBreakdown = true;
     } else if (fm && fm.starvationLast > 0) {
       this.spawnFloatingPopup('FACTORY', `⚠️ 원자재 부족`, 'warn');
-      hadAlert = true;
+      hadBreakdown = true;
     } else if (fm && fm.lastProd >= 60) {
       this.spawnFloatingPopup('FACTORY', `⚙️ +${fm.lastProd} 생산`, 'ok');
-      hadGood = true;
+      hadSuccess = true;
     }
 
     const dc = state.nodes.DISTRIBUTOR;
-    if (dc && dc.backlog > 0) {
+    const dm = state.dcMetrics;
+    if (dm && dm.warehouseOpsOpen && dm.lastOverflow > 0) {
+      this.spawnFloatingPopup('DISTRIBUTOR', `⚠️ 보관 초과 +${dm.lastOverflow}`, 'danger');
+      hadStorageIssue = true;
+    } else if (dm && dm.warehouseOpsOpen && dm.inboundDockQueue > 0) {
+      this.spawnFloatingPopup('DISTRIBUTOR', `🚛 하역 대기 ${dm.inboundDockQueue} EA`, 'warn');
+      hadStorageIssue = true;
+    } else if (dc && dc.backlog > 0) {
       this.spawnFloatingPopup('DISTRIBUTOR', `⏳ 출하 지연 ${dc.backlog}`, 'warn');
-      hadAlert = true;
+      hadStorageIssue = true;
     } else if (dc && dc.lastShipped >= 55) {
       const label = state.modelId === 'd2c' ? `🚀 로켓 출고 +${dc.lastShipped}` : `📦 +${dc.lastShipped} 출고`;
       this.spawnFloatingPopup('DISTRIBUTOR', label, 'info');
-      hadGood = true;
+      hadShip = true;
     }
 
-    if (hadAlert) playAlert();
-    else if (hadGood) playSuccess();
+    if (hadBreakdown) playBreakdownAlert();
+    else if (hadStockout) playStockoutAlert();
+    else if (hadStorageIssue) playStorageOverflowAlert();
+    else if (hadShip) playShipDispatch();
+    else if (hadSuccess) playSuccess();
   },
 
   syncBuildingUpgrades(state) {
@@ -210,18 +274,36 @@ export const simsEffectMethods = {
       this.upgradeProps.FACTORY.visible = !isFocused && (Boolean(state.facMetrics.overtime) || Boolean(state.facMetrics.processOpen));
     }
     if (this.upgradeProps.DISTRIBUTOR) {
-      this.upgradeProps.DISTRIBUTOR.visible = !isFocused && (Boolean(state.dcMetrics.agvAutomation) || state.nodes.DISTRIBUTOR.safetyStock >= 90);
+      this.upgradeProps.DISTRIBUTOR.visible = !isFocused && (Boolean(state.dcMetrics.agvAutomation) || Boolean(state.dcMetrics.mechanizedDock) || state.nodes.DISTRIBUTOR.safetyStock >= 90);
     }
     if (this.upgradeProps.RETAILER) {
       this.upgradeProps.RETAILER.visible = !isFocused && state.retMetrics.onlineShare >= 60;
     }
   },
 
-  setAutoTimeCycle(enabled) {
+  setAutoTimeCycle(enabled, state = null) {
     this.autoTimeCycle = Boolean(enabled);
+    if (this.autoTimeCycle) {
+      const turn = state ? state.turn : 0;
+      this._smoothClockTurn = turn;
+      this._lastClockDay = formatSimClock(turn, 0).day;
+    } else if (!state || !state.nightMode) {
+      this.dirLight.position.set(28, 48, 26);
+      this.dirLight.color.setHex(0xfffbeb);
+      this.dirLight.intensity = 1.02;
+      this.hemiLight.intensity = 0.85;
+      this.nightLampPools.forEach((p) => { p.visible = false; });
+      if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = 0.0;
+      this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = 0.35; });
+      this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = 0.3; });
+      this.truckBeamMats.forEach((bm) => { bm.opacity = 0.0; });
+      if (typeof this.applyModelTheme3D === 'function' && state) {
+        this.applyModelTheme3D(state);
+      }
+    }
   },
 
-  animateSimsEffects(state, timeSec, dt, runMult) {
+  animateSimsEffects(state, timeSec, dt, runMult, turnProgress = 0) {
     const isFocused = Boolean(state.focusedInteriorId);
     const isDisrupted = Boolean(state.disruption);
 
@@ -243,47 +325,70 @@ export const simsEffectMethods = {
       }
     }
 
-    // 2. Automatic Day -> Sunset -> Night Cycle (when autoTimeCycle ON and manual nightMode OFF)
+    // 2. Turn-linked smooth Day -> Sunset -> Night -> Dawn Cycle
     if (this.autoTimeCycle && !state.nightMode) {
-      const cyc = ((state.turn * 0.14) + timeSec * 0.03) % 1;
-      // 0..0.45 Day, 0.45..0.68 Sunset (warm orange), 0.68..0.92 Night, 0.92..1.0 Dawn
-      const isNightPhase = cyc >= 0.68 && cyc < 0.92;
-      const isSunset = cyc >= 0.45 && cyc < 0.68;
-      if (isSunset) {
-        this.scene.background.setHex(0xfed7aa);
-        this.scene.fog.color.setHex(0xfed7aa);
-        this.dirLight.color.setHex(0xfb923c);
-        this.dirLight.intensity = 0.85;
-        this.hemiLight.intensity = 0.65;
-      } else if (isNightPhase) {
-        this.scene.background.setHex(0x0f172a);
-        this.scene.fog.color.setHex(0x0f172a);
-        this.dirLight.color.setHex(0x93c5fd);
-        this.dirLight.intensity = 0.32;
-        this.hemiLight.intensity = 0.34;
+      const targetClock = state.turn + (state.running ? turnProgress : 0);
+      if (state.turn === 0 && !state.running) {
+        this._smoothClockTurn = 0;
+        this._lastClockDay = 1;
       } else {
-        this.dirLight.color.setHex(0xfffbeb);
-        this.dirLight.intensity = isDisrupted ? 0.62 : 1.02;
-        this.hemiLight.intensity = isDisrupted ? 0.58 : 0.85;
-        if (isDisrupted) {
-          this.scene.background.setHex(0xcbd5e1);
-          this.scene.fog.color.setHex(0xcbd5e1);
-        } else if (typeof this.applyModelTheme3D === 'function') {
-          this.applyModelTheme3D(state);
-        }
+        this._smoothClockTurn += (targetClock - this._smoothClockTurn) * Math.min(1, dt * 6.5);
       }
-      this.nightLampPools.forEach((p) => { p.visible = isNightPhase; });
-      if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = isNightPhase ? 0.82 : 0.0;
-      this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = isNightPhase ? 1.85 : (isSunset ? 0.95 : 0.35); });
-      this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = isNightPhase ? 2.6 : 0.3; });
-      this.truckBeamMats.forEach((bm) => { bm.opacity = isNightPhase ? 0.24 : 0.0; });
+
+      const clock = formatSimClock(this._smoothClockTurn, 0);
+      if (clock.day > this._lastClockDay) {
+        this._lastClockDay = clock.day;
+        playDawnChime();
+      }
+
+      const daySkyHex = DAY_SKY_HEX[state.modelId] || DAY_SKY_HEX.traditional;
+      const sample = sampleClockKeyframes(clock.hourFloat, daySkyHex);
+
+      this._skyA.setHex(sample.a.sky);
+      this._skyB.setHex(sample.b.sky);
+      this._skyA.lerp(this._skyB, sample.t);
+      if (isDisrupted) {
+        const stormHex = sample.night > 0.5 ? 0x0f172a : 0xcbd5e1;
+        this._stormColor.setHex(stormHex);
+        this._skyA.lerp(this._stormColor, 0.45);
+      }
+      this.scene.background.copy(this._skyA);
+      this.scene.fog.color.copy(this._skyA);
+
+      this._sunA.setHex(sample.a.sun);
+      this._sunB.setHex(sample.b.sun);
+      this._sunA.lerp(this._sunB, sample.t);
+      this.dirLight.color.copy(this._sunA);
+      this.dirLight.intensity = sample.dirInt * (isDisrupted ? 0.72 : 1.0);
+      this.hemiLight.intensity = sample.hemiInt * (isDisrupted ? 0.78 : 1.0);
+
+      // Sun arc across sky during daytime (06:00 ~ 19:00), moonlight angle at night
+      if (clock.hourFloat >= 6 && clock.hourFloat <= 19) {
+        const sunArc = (clock.hourFloat - 6) / 13;
+        const angle = sunArc * Math.PI;
+        this.dirLight.position.set(
+          Math.cos(angle) * 44,
+          Math.max(10, Math.sin(angle) * 52),
+          24
+        );
+      } else {
+        this.dirLight.position.set(-24, 38, -18);
+      }
+
+      const nf = sample.night;
+      const lampsOn = nf >= 0.45;
+      this.nightLampPools.forEach((p) => { p.visible = lampsOn; });
+      if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = nf * 0.85;
+      if (this.streetLampMat) this.streetLampMat.emissiveIntensity = 0.4 + nf * 2.2;
+      this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = 0.35 + nf * 1.6; });
+      this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = 0.3 + nf * 2.4; });
+      this.truckBeamMats.forEach((bm) => { bm.opacity = nf * 0.26; });
     } else if (!state.nightMode && isDisrupted) {
-      // Stormy overcast tint during disruption
       this.scene.background.setHex(0xcbd5e1);
       this.scene.fog.color.setHex(0xcbd5e1);
     }
 
-    // 3. Living Patrol Workers walking aprons (faster when node has backlog!)
+    // 3. Living Patrol Workers walking aprons
     this.patrolWorkers.forEach((pw) => {
       const bypassed = isNodeBypassed(pw.nodeId);
       pw.mesh.visible = !isFocused && !bypassed;

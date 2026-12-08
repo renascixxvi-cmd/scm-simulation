@@ -553,11 +553,11 @@ export const factoryInteriorMethods = {
     g.add(this.anim.facWipGroup, this.anim.facRejectGroup);
 
     this.stationAnchors.FACTORY = {
-      INPUT:    { label: '01 투입', pos: new THREE.Vector3(-2.4, 2.05, -1.55) },
-      MACHINE:  { label: '02 가공', pos: new THREE.Vector3(-1.2, 2.15, -0.72) },
-      ASSEMBLY: { label: '03 조립', pos: new THREE.Vector3( 0.0, 2.05, -1.55) },
-      INSPECT:  { label: '04 검사', pos: new THREE.Vector3( 1.2, 2.15, -0.72) },
-      PACK:     { label: '05 포장', pos: new THREE.Vector3( 2.4, 2.05, -1.55) }
+      INPUT:    { label: '01 투입', pos: new THREE.Vector3(-2.4, 2.05, -1.65) },
+      MACHINE:  { label: '02 가공', pos: new THREE.Vector3(-1.2, 2.85, -0.55) },
+      ASSEMBLY: { label: '03 조립', pos: new THREE.Vector3( 0.0, 2.05, -1.65) },
+      INSPECT:  { label: '04 검사', pos: new THREE.Vector3( 1.2, 2.85, -0.55) },
+      PACK:     { label: '05 포장', pos: new THREE.Vector3( 2.4, 2.05, -1.65) }
     };
   },
 

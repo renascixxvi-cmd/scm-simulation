@@ -31,7 +31,8 @@ import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed
 import { mulberry32, deriveProcessSeed } from './rng.js';
 import { computeOrderUpTo, roundUpToMoq, splitRetailShortage } from './policies.js';
 import { updateFactoryOee, lostSalesCost, addInventoryCosts, getNodeBullwhip } from './kpi.js';
-import { refreshOpenProcessMetrics, resetProcessRuntime, runOpenFactoryLine } from './process.js';
+import { refreshOpenProcessMetrics, resetProcessRuntime, runOpenFactoryLine, emergencyRepairStage } from './process.js';
+import { refreshWarehouseMetrics, resetWarehouseRuntime, processInboundUnloading, evaluateStorageAndDockCosts } from './warehouse.js';
 
 function emptyNodeMap(makeValue) {
   const map = {};
@@ -100,6 +101,20 @@ export function recalcFactoryOEE() {
 export function syncFactoryDerived() {
   if (simState.facMetrics.processOpen) refreshOpenProcessMetrics(simState.facMetrics);
   else updateFactoryOee(simState.facMetrics);
+}
+
+export function repairFactoryStage(stageId) {
+  const cost = emergencyRepairStage(simState.facMetrics, stageId);
+  if (cost > 0) {
+    simState.facMetrics.processCostAcc = (simState.facMetrics.processCostAcc || 0) + cost;
+    simState.nodes.FACTORY.costAcc += cost;
+    simState.totalCost += cost;
+  }
+  return cost;
+}
+
+export function syncWarehouseDerived() {
+  return refreshWarehouseMetrics(simState.dcMetrics);
 }
 
 export function getPipeSum(pipeKey) {
@@ -302,6 +317,7 @@ export function initSim(preserveSettings = true) {
   simState.dcMetrics.sameDayFulfilled = 0;
   simState.dcMetrics.fcAutoCostAcc = 0;
   simState.dcMetrics.fcPickCapa = simState.dcMetrics.agvAutomation ? 110 : 65;
+  resetWarehouseRuntime(simState.dcMetrics);
 
   simState.whMetrics.accumDemand = 0;
   simState.whMetrics.lastOrderBatch = RESET.flowQty;
@@ -347,9 +363,15 @@ export function advanceTurn() {
 
   const dcArr = receiveDuePackets('FAC_TO_DC', t, dc);
   dc.lastArrived = dcArr;
+  const unload = processInboundUnloading(simState.dcMetrics, dcArr);
+  const effectiveDcArr = simState.dcMetrics.warehouseOpsOpen ? unload.unloaded : dcArr;
+  if (!simState.dcMetrics.warehouseOpsOpen) {
+    simState.dcMetrics.lastUnloaded = dcArr;
+    simState.dcMetrics.inboundDockQueue = 0;
+  }
   const cdPct = simState.dcMetrics.crossDockRate / 100;
-  const dcCrossQty = Math.round(dcArr * cdPct);
-  const dcPutawayQty = dcArr - dcCrossQty;
+  const dcCrossQty = Math.round(effectiveDcArr * cdPct);
+  const dcPutawayQty = effectiveDcArr - dcCrossQty;
   dc.oh += dcPutawayQty;
   simState.dcMetrics.lastCrossDocked = dcCrossQty;
 
@@ -463,7 +485,14 @@ export function advanceTurn() {
     ? (simState.dcMetrics.agvAutomation ? 110 : 65)
     : Number.POSITIVE_INFINITY;
   simState.dcMetrics.fcPickCapa = isD2cFc ? fcCapa : 110;
-  const dcEffectiveNeed = Math.min(dcNeed, fcCapa);
+  const dockCap = simState.dcMetrics.warehouseOpsOpen
+    ? simState.dcMetrics.handlingCapa
+    : Number.POSITIVE_INFINITY;
+  const rawCapNeed = Math.min(dcNeed, fcCapa);
+  const dcEffectiveNeed = Math.min(rawCapNeed, dockCap);
+  simState.dcMetrics.outboundDockBlocked = simState.dcMetrics.warehouseOpsOpen
+    ? Math.max(0, rawCapNeed - dcEffectiveNeed)
+    : 0;
 
   const dcCrossShip = Math.min(dcCrossQty, dcEffectiveNeed);
   const dcRemCross = dcCrossQty - dcCrossShip;
@@ -474,6 +503,17 @@ export function advanceTurn() {
   dc.backlog = dcNeed - dcTotalShip;
   dc.lastShipped = dcTotalShip;
   dc.fulfilledAcc += Math.min(whOrder, dcTotalShip);
+  if (simState.dcMetrics.warehouseOpsOpen) {
+    const extraWhCost = evaluateStorageAndDockCosts(
+      simState.dcMetrics,
+      dc.oh,
+      effectiveDcArr,
+      dcTotalShip
+    );
+    dc.costAcc += unload.demurrageCost + extraWhCost;
+  } else {
+    simState.dcMetrics.lastOverflow = 0;
+  }
   if (isD2cFc) {
     simState.dcMetrics.sameDayOrders += whOrder;
     simState.dcMetrics.sameDayFulfilled += Math.min(whOrder, dcTotalShip);

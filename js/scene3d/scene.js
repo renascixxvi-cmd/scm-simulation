@@ -361,7 +361,7 @@ export class SupplyChain3D {
           this.syncDynamicInteriorStocks(state);
         }
 
-        render(timeSec, dt) {
+        render(timeSec, dt, turnProgress = 0) {
           if (typeof this.updateFreeCamera === 'function') {
             this.updateFreeCamera(dt);
           }
@@ -643,7 +643,7 @@ export class SupplyChain3D {
             this.animateNodeIndustryInteriors(simState, timeSec, dt, runMult);
           }
           if (typeof this.animateSimsEffects === 'function') {
-            this.animateSimsEffects(simState, timeSec, dt, runMult);
+            this.animateSimsEffects(simState, timeSec, dt, runMult, turnProgress);
           }
 
           // Smart Wall Culling for active interior cutaway (always hides front walls facing camera)

@@ -171,6 +171,8 @@ export const dcInteriorMethods = {
     this.anim.dcAgvs = [];
     this.anim.dcCrossBoxes = [];
     this.anim.dcInboundBoxes = [];
+    this.anim.dcInboundQueuePallets = [];
+    this.anim.dcInboundWarnBulb = null;
     this.anim.dcDiverters = [];
     this.anim.dcDispatchPallets = [];
 
@@ -221,6 +223,22 @@ export const dcInteriorMethods = {
       sg.add(b);
       this.anim.dcInboundBoxes.push({ mesh: b, phase: i / 3 });
     }
+    const queueMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.48 });
+    for (let q = 0; q < 6; q += 1) {
+      const qp = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.32), queueMat);
+      qp.position.set(-2.9 + (q % 3) * 0.38, 0.36 + Math.floor(q / 3) * 0.26, -0.82);
+      qp.visible = false;
+      sg.add(qp);
+      this.anim.dcInboundQueuePallets.push(qp);
+    }
+    const inWarnMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.0, roughness: 0.2
+    });
+    const inWarnBulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), inWarnMat);
+    inWarnBulb.position.set(-1.95, 1.44, -1.45);
+    inWarnBulb.visible = false;
+    sg.add(inWarnBulb);
+    this.anim.dcInboundWarnBulb = { mesh: inWarnBulb, mat: inWarnMat };
     addZoneHit('INBOUND', -2.15, -1.45, 1.55, 1.0);
 
     // =====================================================================
@@ -413,11 +431,24 @@ export const dcInteriorMethods = {
     const dm = state.dcMetrics;
     if (this.anim.dcOccGauge && dcNode && dm) {
       const frac = Math.min(1, Math.max(0.06, dcNode.oh / Math.max(1, dm.capacityMax)));
+      const overflow = Boolean(dm.warehouseOpsOpen && dcNode.oh > dm.capacityMax);
       this.anim.dcOccGauge.mesh.scale.y = frac;
       this.anim.dcOccGauge.mesh.position.y = 0.30 + frac * 0.775;
-      const col = frac > 0.85 ? 0xef4444 : (frac > 0.6 ? 0xf59e0b : 0x10b981);
+      const col = overflow || frac > 0.85 ? 0xef4444 : (frac > 0.6 ? 0xf59e0b : 0x10b981);
       this.anim.dcOccGauge.mat.color.setHex(col);
       this.anim.dcOccGauge.mat.emissive.setHex(col);
+      this.anim.dcOccGauge.mat.emissiveIntensity = overflow ? 1.2 : 0.55;
+    }
+
+    // 2b. Inbound dock queue pallets & warning bulb (when warehouseOpsOpen ON)
+    if (this.anim.dcInboundQueuePallets && dm) {
+      const qCount = dm.warehouseOpsOpen && dm.inboundDockQueue > 0
+        ? Math.min(6, Math.max(1, Math.ceil(dm.inboundDockQueue / 15)))
+        : 0;
+      this.anim.dcInboundQueuePallets.forEach((qp, idx) => { qp.visible = idx < qCount; });
+    }
+    if (this.anim.dcInboundWarnBulb && dm) {
+      this.anim.dcInboundWarnBulb.mesh.visible = Boolean(dm.warehouseOpsOpen && dm.inboundDockQueue > 0);
     }
 
     // 3. Update Outbound Dispatch staged pallets & status beacon
@@ -440,7 +471,10 @@ export const dcInteriorMethods = {
     const dm = simState.dcMetrics;
     const dcNode = simState.nodes.DISTRIBUTOR;
     const cd = dm ? dm.crossDockRate : 20;
-    const rate = Math.max(0.45, runMult);
+    const dockRateMult = dm && dm.warehouseOpsOpen
+      ? Math.max(0.45, Math.min(1.8, (dm.handlingCapa || 75) / 75))
+      : 1.0;
+    const rate = Math.max(0.45, runMult) * dockRateMult;
 
     // 1. Inbound conveyor boxes & laser scanner pulse
     this.anim.dcInboundBoxes.forEach((b) => {
@@ -449,6 +483,9 @@ export const dcInteriorMethods = {
     });
     if (this.anim.dcInboundLaser) {
       this.anim.dcInboundLaser.opacity = 0.25 + 0.35 * Math.sin(timeSec * 11);
+    }
+    if (this.anim.dcInboundWarnBulb && this.anim.dcInboundWarnBulb.mesh.visible) {
+      this.anim.dcInboundWarnBulb.mat.emissiveIntensity = 0.6 + 1.5 * (0.5 + 0.5 * Math.sin(timeSec * 9.0));
     }
 
     // 2. Cross-Dock Direct Transfer stream (box count & speed scale directly with crossDockRate!)

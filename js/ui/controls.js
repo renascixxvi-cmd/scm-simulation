@@ -1,7 +1,7 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
 import { getSupplyChainModel } from '../config.js';
-import { simState, initSim, syncFactoryDerived, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -19,7 +19,7 @@ import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
 import { bindDcZonePopover } from './dcZonePopover.js';
 import { initModelGuideModal } from './modelGuide.js';
-import { setSoundEnabled, playClick } from './soundFx.js';
+import { setSoundEnabled, setStormAmbience, playClick, playToggle } from './soundFx.js';
 
 const DEMAND_DEFER_TOAST = '초기화를 누르면 이 시드/CV로 다시 시작합니다';
 
@@ -63,12 +63,14 @@ export function bindEvents(commitTurn) {
   });
 
   getEl('mode-obs').addEventListener('click', () => {
+    playClick();
     simState.mode = 'OBSERVE';
     getEl('mode-obs').classList.add('active');
     getEl('mode-play').classList.remove('active');
     syncAllUI();
   });
   getEl('mode-play').addEventListener('click', () => {
+    playClick();
     simState.mode = 'PLAY';
     getEl('mode-play').classList.add('active');
     getEl('mode-obs').classList.remove('active');
@@ -85,8 +87,11 @@ export function bindEvents(commitTurn) {
     commitTurn();
   });
   getEl('btn-reset').addEventListener('click', () => {
+    playClick();
     applyDemandDraft();
     initSim(true);
+    simState.turnProgress = 0;
+    setStormAmbience(simState.disruption);
     syncDemandInputsFromState();
     if (sceneRef.current) sceneRef.current.syncTurnState(simState);
     syncAllUI();
@@ -213,6 +218,8 @@ export function bindEvents(commitTurn) {
   });
   getEl('chk-disrupt').addEventListener('change', (e) => {
     simState.disruption = e.target.checked;
+    playToggle(e.target.checked);
+    setStormAmbience(simState.disruption);
     if (sceneRef.current) sceneRef.current.syncTurnState(simState);
     syncAllUI();
     showToast(e.target.checked ? '원자재 공급 교란 발생 (LT+2 · 출고제한)' : '원자재 공급 교란 해제');
@@ -220,16 +227,20 @@ export function bindEvents(commitTurn) {
   const chkAutoCycle = getEl('chk-auto-cycle');
   if (chkAutoCycle) {
     chkAutoCycle.addEventListener('change', (e) => {
+      simState.autoTimeCycle = e.target.checked;
+      playToggle(e.target.checked);
       if (sceneRef.current && typeof sceneRef.current.setAutoTimeCycle === 'function') {
-        sceneRef.current.setAutoTimeCycle(e.target.checked);
+        sceneRef.current.setAutoTimeCycle(e.target.checked, simState);
       }
-      showToast(e.target.checked ? '자동 주야간(아침·낮·노을·밤) 사이클 ON' : '자동 주야간 사이클 OFF');
+      syncAllUI();
+      showToast(e.target.checked ? '턴 연동 주야간(아침·낮·노을·밤) 사이클 ON' : '자동 주야간 사이클 OFF');
     });
   }
   const chkSound = getEl('chk-sound');
   if (chkSound) {
     chkSound.addEventListener('change', (e) => {
       setSoundEnabled(e.target.checked);
+      setStormAmbience(simState.disruption);
       showToast(e.target.checked ? '시뮬레이션 효과음 ON' : '시뮬레이션 효과음 OFF');
     });
   }
@@ -257,6 +268,7 @@ export function bindEvents(commitTurn) {
     window.__openCtDetail(simState.selectedNodeId);
   });
   getEl('btn-apply-order').addEventListener('click', () => {
+    playClick();
     const val = Number(getEl('insp-manual-order').value || 0);
     simState.nodes[simState.selectedNodeId].manualOrder = val;
     commitTurn();
@@ -306,6 +318,22 @@ export function bindEvents(commitTurn) {
     if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
     syncAllUI();
   });
+  const onWarehouseEdit = () => {
+    syncWarehouseDerived();
+    if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+    syncAllUI();
+  };
+  getEl('insp-chk-whops').addEventListener('change', (e) => {
+    simState.dcMetrics.warehouseOpsOpen = e.target.checked;
+    playToggle(e.target.checked);
+    onWarehouseEdit();
+    showToast(e.target.checked ? `보관·하역 제약 모드 ON (한도 ${simState.dcMetrics.handlingCapa} EA/턴)` : '보관·하역 제약 모드 OFF');
+  });
+  getEl('insp-sld-cap').addEventListener('input', (e) => { simState.dcMetrics.capacityMax = Number(e.target.value); onWarehouseEdit(); });
+  getEl('insp-sld-bays').addEventListener('input', (e) => { simState.dcMetrics.dockBays = Number(e.target.value); onWarehouseEdit(); });
+  getEl('insp-sld-crew').addEventListener('input', (e) => { simState.dcMetrics.handlingCrew = Number(e.target.value); onWarehouseEdit(); });
+  getEl('insp-chk-mech').addEventListener('change', (e) => { simState.dcMetrics.mechanizedDock = e.target.checked; playToggle(e.target.checked); onWarehouseEdit(); });
+  getEl('insp-chk-slot').addEventListener('change', (e) => { simState.dcMetrics.storagePolicy = e.target.checked ? 'slotting' : 'fifo'; playToggle(e.target.checked); onWarehouseEdit(); });
   getEl('insp-sld-r').addEventListener('input', (e) => {
     simState.whMetrics.reviewPeriod = Number(e.target.value);
     if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
@@ -359,6 +387,12 @@ export function bindEvents(commitTurn) {
   getEl('ct-fac-chk-oo').addEventListener('change', (e) => { simState.nodes.FACTORY.trackOO = e.target.checked; syncAllUI(); });
 
   getEl('ct-dc-sld-cd').addEventListener('input', (e) => { simState.dcMetrics.crossDockRate = Number(e.target.value); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
+  getEl('ct-dc-chk-whops').addEventListener('change', (e) => { simState.dcMetrics.warehouseOpsOpen = e.target.checked; playToggle(e.target.checked); onWarehouseEdit(); });
+  getEl('ct-dc-sld-cap').addEventListener('input', (e) => { simState.dcMetrics.capacityMax = Number(e.target.value); onWarehouseEdit(); });
+  getEl('ct-dc-sld-bays').addEventListener('input', (e) => { simState.dcMetrics.dockBays = Number(e.target.value); onWarehouseEdit(); });
+  getEl('ct-dc-sld-crew').addEventListener('input', (e) => { simState.dcMetrics.handlingCrew = Number(e.target.value); onWarehouseEdit(); });
+  getEl('ct-dc-chk-mech').addEventListener('change', (e) => { simState.dcMetrics.mechanizedDock = e.target.checked; playToggle(e.target.checked); onWarehouseEdit(); });
+  getEl('ct-dc-chk-slot').addEventListener('change', (e) => { simState.dcMetrics.storagePolicy = e.target.checked ? 'slotting' : 'fifo'; playToggle(e.target.checked); onWarehouseEdit(); });
   getEl('ct-dc-sld-lt').addEventListener('input', (e) => { simState.nodes.DISTRIBUTOR.plannedLT = Number(e.target.value); syncAllUI(); });
   getEl('ct-dc-sld-ss').addEventListener('input', (e) => { simState.nodes.DISTRIBUTOR.safetyStock = Number(e.target.value); syncAllUI(); });
   getEl('ct-dc-sld-batch').addEventListener('input', (e) => { simState.nodes.DISTRIBUTOR.batchSize = Number(e.target.value); syncAllUI(); });

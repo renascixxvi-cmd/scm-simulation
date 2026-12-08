@@ -1,10 +1,11 @@
 // 3D 공장 내부 설비 클릭 시 열리는 공정별 퀵 제어 팝오버
 
 import { PROCESS_OPEN, getIndustryFactoryTheme } from '../config.js';
-import { simState, syncFactoryDerived } from '../engine/simulation.js';
+import { simState, syncFactoryDerived, repairFactoryStage } from '../engine/simulation.js';
 import { ensureProcessStages, normalizeStage, stageCapacity } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
 import { getEl, showToast } from './dom.js';
+import { playRepairSuccess } from './soundFx.js';
 
 let activeStageId = null;
 let onMutateHook = null;
@@ -55,6 +56,8 @@ function renderFactoryStagePopover() {
   const limits = PROCESS_OPEN.limits;
   const capa = stageCapacity(stage, fm.overtime);
   const utilPct = Math.round((stage.lastUtil || 0) * 100);
+  const isDown = Boolean(stage.downThisTurn || stage.downRemaining > 0);
+  const stageLaborCost = stage.workers * PROCESS_OPEN.workerCostPerTurn;
 
   const indStage = getIndustryFactoryTheme(simState.modelId).stages.find((s) => s.id === stage.id);
   titleEl.textContent = `${indStage ? indStage.label : stage.name} 공정 제어`;
@@ -62,7 +65,7 @@ function renderFactoryStagePopover() {
     if (!fm.processOpen) {
       badgeEl.textContent = '블랙박스 모드';
       badgeEl.className = 'fac-pop-badge';
-    } else if (stage.downThisTurn) {
+    } else if (isDown) {
       badgeEl.textContent = `고장 · 수리 ${stage.downRemaining}T`;
       badgeEl.className = 'fac-pop-badge is-down';
     } else if (fm.openBottleneckId === stage.id) {
@@ -88,8 +91,21 @@ function renderFactoryStagePopover() {
          <button id="fac-pop-enable" class="btn btn-sm btn-primary" type="button">오픈 모드 켜기</button>
        </div>`;
 
+  const repairBtn = fm.processOpen && isDown
+    ? `<button id="fac-pop-repair" class="btn btn-sm btn-primary" style="width:100%; background:#dc2626; border-color:#dc2626;" type="button">🔧 긴급 수리 즉시 복구 ($${PROCESS_OPEN.emergencyRepairCost})</button>`
+    : '';
+
+  const defectSlider = stage.hasDefect
+    ? `<div class="slider-item">
+         <div class="slider-head"><span>검사 불량률 (Defect)</span><strong class="tabular">${Math.round(stage.defectRate * 100)}%</strong></div>
+         <input id="fac-pop-defect" type="range" min="${Math.round(limits.defectRate.min * 100)}" max="${Math.round(limits.defectRate.max * 100)}" step="1" value="${Math.round(stage.defectRate * 100)}" />
+       </div>`
+    : '';
+
   ctrlEl.innerHTML = `
     ${openNotice}
+    ${repairBtn}
+    <div class="hint-note tabular">인건비 $${stageLaborCost}/턴 · 누적 비가동 ${stage.downTurns}턴${stage.hasDefect ? ` · 직전 불량 ${stage.lastDefects || 0} EA` : ''}</div>
     <div class="slider-item">
       <div class="slider-head"><span>작업자 수</span><strong class="tabular">${stage.workers} 명</strong></div>
       <input id="fac-pop-workers" type="range" min="${limits.workers.min}" max="${limits.workers.max}" step="1" value="${stage.workers}" />
@@ -102,6 +118,15 @@ function renderFactoryStagePopover() {
       <div class="slider-head"><span>단위 가공시간</span><strong class="tabular">${stage.processTime} 분</strong></div>
       <input id="fac-pop-time" type="range" min="${limits.processTime.min}" max="${limits.processTime.max}" step="0.5" value="${stage.processTime}" />
     </div>
+    <div class="slider-item">
+      <div class="slider-head"><span>고장 확률</span><strong class="tabular">${Math.round(stage.failureProb * 100)}%</strong></div>
+      <input id="fac-pop-fail" type="range" min="${Math.round(limits.failureProb.min * 100)}" max="${Math.round(limits.failureProb.max * 100)}" step="1" value="${Math.round(stage.failureProb * 100)}" />
+    </div>
+    <div class="slider-item">
+      <div class="slider-head"><span>수리 시간 (MTTR)</span><strong class="tabular">${stage.repairTime} 턴</strong></div>
+      <input id="fac-pop-repair-time" type="range" min="${limits.repairTime.min}" max="${limits.repairTime.max}" step="1" value="${stage.repairTime}" />
+    </div>
+    ${defectSlider}
   `;
 
   const enableBtn = getEl('fac-pop-enable');
@@ -116,14 +141,28 @@ function renderFactoryStagePopover() {
     });
   }
 
-  const bindSlider = (elId, field) => {
+  const doRepairBtn = getEl('fac-pop-repair');
+  if (doRepairBtn) {
+    doRepairBtn.addEventListener('click', () => {
+      const cost = repairFactoryStage(stage.id);
+      if (cost > 0) {
+        playRepairSuccess();
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        if (typeof onMutateHook === 'function') onMutateHook();
+        showToast(`${stage.name} 공정 긴급 수리 완료 ($${cost})`);
+        renderFactoryStagePopover();
+      }
+    });
+  }
+
+  const bindSlider = (elId, field, scale = 1) => {
     const inp = getEl(elId);
     if (!inp) return;
     inp.addEventListener('input', () => {
       if (!fm.processOpen) {
         fm.processOpen = true;
       }
-      stage[field] = Number(inp.value);
+      stage[field] = Number(inp.value) * scale;
       normalizeStage(stage);
       syncFactoryDerived();
       if (sceneRef.current) sceneRef.current.syncTurnState(simState);
@@ -135,4 +174,9 @@ function renderFactoryStagePopover() {
   bindSlider('fac-pop-workers', 'workers');
   bindSlider('fac-pop-speed', 'speed');
   bindSlider('fac-pop-time', 'processTime');
+  bindSlider('fac-pop-fail', 'failureProb', 0.01);
+  bindSlider('fac-pop-repair-time', 'repairTime');
+  if (stage.hasDefect) {
+    bindSlider('fac-pop-defect', 'defectRate', 0.01);
+  }
 }

@@ -8,6 +8,7 @@ import { getEl, showToast } from './ui/dom.js';
 import {
   initOverviewMatrixRows,
   syncAllUI,
+  syncLiveTurnProgress,
   selectNode,
   focusInterior
 } from './ui/dashboard.js';
@@ -18,7 +19,8 @@ import { bindEvents } from './ui/controls.js';
 
 function commitTurn() {
   advanceTurn();
-  playTurnTick();
+  simState.turnProgress = 0;
+  playTurnTick(simState.turn);
   if (sceneRef.current) sceneRef.current.syncTurnState(simState);
   syncAllUI();
 }
@@ -43,21 +45,34 @@ window.addEventListener('DOMContentLoaded', () => {
 
   let lastTime = performance.now();
   let turnAcc = 0;
+  let wasRunning = false;
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min(UI.maxFrameDt, (now - lastTime) / 1000);
     lastTime = now;
 
     if (simState.running) {
-      const turnInterval = UI.turnIntervalSec / simState.speed;
-      turnAcc += dt;
+      const turnInterval = UI.turnIntervalSec / Math.max(1, simState.speed);
+      if (!wasRunning) {
+        // 재생 시작 시 즉시 반응하도록 첫 턴 대기시간을 단축
+        turnAcc = turnInterval * 0.82;
+        wasRunning = true;
+      } else {
+        turnAcc += dt;
+      }
       if (turnAcc >= turnInterval) {
         turnAcc = 0;
         commitTurn();
       }
+      simState.turnProgress = Math.min(1, turnAcc / turnInterval);
+    } else {
+      wasRunning = false;
+      turnAcc = 0;
+      simState.turnProgress = 0;
     }
+    syncLiveTurnProgress(simState.turnProgress);
     if (sceneRef.current && simState.mainTab === '3D') {
-      sceneRef.current.render(now / 1000, dt);
+      sceneRef.current.render(now / 1000, dt, simState.turnProgress);
     }
   }
   requestAnimationFrame(animate);

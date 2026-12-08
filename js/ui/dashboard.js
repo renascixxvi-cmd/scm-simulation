@@ -1,8 +1,8 @@
 // 상단 바, 우측 인스펙터, 전체 요약(CT), 컷어웨이 카드.
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
-import { NODE_IDS, NODE_META, getNodeDisplayMeta } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, isNodeBypassed } from '../engine/simulation.js';
+import { NODE_IDS, NODE_META, getNodeDisplayMeta, formatSimClock } from '../config.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, isNodeBypassed } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
@@ -246,11 +246,12 @@ function renderFocusedInteriorCard() {
     }
   } else if (id === 'DISTRIBUTOR') {
     const dm = simState.dcMetrics;
+    const whOps = Boolean(dm.warehouseOpsOpen);
     updateKpiSlots([
-      { lbl: 'AS/RS 보관 OH', val: `${n.oh} EA` },
+      { lbl: 'AS/RS 보관 OH', val: `${n.oh} / ${dm.capacityMax} EA` },
       { lbl: '직전 크로스도킹', val: `${dm.lastCrossDocked} EA` },
-      { lbl: '유효 완충 버퍼', val: `${dm.effectiveBuffer} EA` },
-      { lbl: '실측 LT', val: `${n.actualLT} 턴` }
+      { lbl: '하역 한도 · 대기', val: whOps ? `${dm.handlingCapa} EA · 대기 ${dm.inboundDockQueue}` : '무제한', style: whOps && dm.inboundDockQueue > 0 ? 'color:#ef4444;' : '' },
+      { lbl: '보관 초과 · 가동', val: whOps ? `초과 ${dm.lastOverflow} · ${dm.dockUtilPct}%` : `${n.actualLT} 턴`, style: whOps && dm.lastOverflow > 0 ? 'color:#ef4444;' : '' }
     ]);
     if (needRebuild) {
       ctrlEl.dataset.builtFor = id;
@@ -259,15 +260,67 @@ function renderFocusedInteriorCard() {
                 <div class="slider-head"><span>크로스도킹 비율</span><strong id="int-val-cd">${dm.crossDockRate}%</strong></div>
                 <input id="int-sld-cd" type="range" min="0" max="100" step="10" value="${dm.crossDockRate}" />
               </div>
+              <label class="toggle-wrap toggle-row">
+                <span>보관·하역 운영 제약 모드</span>
+                <input id="int-chk-whops" type="checkbox" ${whOps ? 'checked' : ''} />
+                <span class="switch"></span>
+              </label>
+              <div id="int-whops-wrap" class="slider-group ${whOps ? '' : 'hidden'}">
+                <div class="slider-item">
+                  <div class="slider-head"><span>랙 보관 용량 (Capacity)</span><strong id="int-val-cap">${dm.capacityMax} EA</strong></div>
+                  <input id="int-sld-cap" type="range" min="120" max="600" step="20" value="${dm.capacityMax}" />
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><span>하역 도크 베이 수</span><strong id="int-val-bays">${dm.dockBays} 개</strong></div>
+                  <input id="int-sld-bays" type="range" min="1" max="6" step="1" value="${dm.dockBays}" />
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><span>하역 작업반 (Crew)</span><strong id="int-val-crew">${dm.handlingCrew} 조</strong></div>
+                  <input id="int-sld-crew" type="range" min="1" max="8" step="1" value="${dm.handlingCrew}" />
+                </div>
+              </div>
             `;
-      delete uiCache.el['int-sld-cd']; delete uiCache.el['int-val-cd']; delete uiCache.text['int-val-cd'];
+      ['int-sld-cd', 'int-val-cd', 'int-chk-whops', 'int-whops-wrap', 'int-sld-cap', 'int-val-cap', 'int-sld-bays', 'int-val-bays', 'int-sld-crew', 'int-val-crew'].forEach((k) => {
+        delete uiCache.el[k]; delete uiCache.text[k];
+      });
       getEl('int-sld-cd').addEventListener('input', (e) => {
         simState.dcMetrics.crossDockRate = Number(e.target.value);
         if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
         syncAllUI();
       });
+      getEl('int-chk-whops').addEventListener('change', (e) => {
+        simState.dcMetrics.warehouseOpsOpen = e.target.checked;
+        syncWarehouseDerived();
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+        showToast(e.target.checked ? `보관·하역 제약 모드 ON (한도 ${simState.dcMetrics.handlingCapa} EA/턴)` : '보관·하역 제약 모드 OFF');
+      });
+      getEl('int-sld-cap').addEventListener('input', (e) => {
+        simState.dcMetrics.capacityMax = Number(e.target.value);
+        syncWarehouseDerived();
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+      });
+      getEl('int-sld-bays').addEventListener('input', (e) => {
+        simState.dcMetrics.dockBays = Number(e.target.value);
+        syncWarehouseDerived();
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+      });
+      getEl('int-sld-crew').addEventListener('input', (e) => {
+        simState.dcMetrics.handlingCrew = Number(e.target.value);
+        syncWarehouseDerived();
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+      });
     } else {
       syncSlider('int-sld-cd', 'int-val-cd', `${dm.crossDockRate}%`);
+      setChecked('int-chk-whops', whOps);
+      const wrap = getEl('int-whops-wrap');
+      if (wrap) wrap.classList.toggle('hidden', !whOps);
+      syncSlider('int-sld-cap', 'int-val-cap', `${dm.capacityMax} EA`);
+      syncSlider('int-sld-bays', 'int-val-bays', `${dm.dockBays} 개`);
+      syncSlider('int-sld-crew', 'int-val-crew', `${dm.handlingCrew} 조`);
     }
   } else if (id === 'WHOLESALER') {
     const wm = simState.whMetrics;
@@ -461,16 +514,47 @@ function syncModelChrome() {
   });
 }
 
+export function syncLiveTurnProgress(progress = 0) {
+  const p = simState.running ? Math.max(0, Math.min(1, Number(progress) || 0)) : 0;
+  const hdrBar = getEl('hdr-turn-bar');
+  if (hdrBar) hdrBar.style.transform = `scaleX(${p.toFixed(3)})`;
+  const hudBar = getEl('hud-turn-bar');
+  if (hudBar) hudBar.style.transform = `scaleX(${p.toFixed(3)})`;
+
+  const showClock = Boolean(simState.autoTimeCycle) && !simState.nightMode;
+  const hdrClock = getEl('hdr-clock');
+  const hudClock = getEl('hud-clock');
+  if (hdrClock) hdrClock.classList.toggle('hidden', !showClock);
+  if (hudClock) hudClock.classList.toggle('hidden', !showClock);
+  if (showClock) {
+    const clock = formatSimClock(simState.turn, p);
+    setText('hdr-clock', clock.text);
+    setText('hud-clock-text', clock.text);
+  }
+}
+
 export function syncAllUI() {
   // 1. Always sync Top Header (always visible)
-  setText('hdr-turn', `TURN ${simState.turn}`);
+  setText('hdr-turn-text', `TURN ${simState.turn}`);
+  const hdrTurn = getEl('hdr-turn');
+  if (hdrTurn) hdrTurn.classList.toggle('is-running', Boolean(simState.running));
+  setText('hud-turn', `TURN ${simState.turn}`);
+  const hudDot = getEl('hud-live-dot');
+  if (hudDot) hudDot.classList.toggle('is-running', Boolean(simState.running));
+  const isPlay = simState.mode === 'PLAY';
+  setText('hud-mode-badge', isPlay ? '플레이' : '관측');
+  const modeBadge = getEl('hud-mode-badge');
+  if (modeBadge) modeBadge.classList.toggle('is-play', isPlay);
+
   syncModelChrome();
   syncDemandHeaderChrome();
   setText('btn-play', simState.running ? '일시정지' : '재생');
   setChecked('chk-bypass-wh', isNodeBypassed('WHOLESALER'));
   setChecked('chk-pos', simState.posSharing);
   setChecked('chk-disrupt', simState.disruption);
+  setChecked('chk-auto-cycle', Boolean(simState.autoTimeCycle));
   setChecked('chk-night', simState.nightMode);
+  syncLiveTurnProgress(simState.turnProgress || 0);
 
   const ret = simState.nodes.RETAILER;
   const fillRate = formatFillRate(ret);
@@ -543,7 +627,20 @@ function sync3DInspectorUI(fillRate, supBwe) {
       ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · 재공 ${fm.wip} EA`
       : '끄면 기존 단일 공정과 같습니다. 켜면 투입→가공→조립→검사→포장 라인이 생산을 가릅니다.');
   } else if (sel.id === 'DISTRIBUTOR') {
-    syncSlider('insp-sld-cd', 'insp-val-cd', simState.dcMetrics.crossDockRate);
+    const dm = simState.dcMetrics;
+    const whOps = Boolean(dm.warehouseOpsOpen);
+    syncSlider('insp-sld-cd', 'insp-val-cd', dm.crossDockRate);
+    setChecked('insp-chk-whops', whOps);
+    const wrap = getEl('insp-whops-wrap');
+    if (wrap) wrap.classList.toggle('hidden', !whOps);
+    syncSlider('insp-sld-cap', 'insp-val-cap', dm.capacityMax);
+    syncSlider('insp-sld-bays', 'insp-val-bays', dm.dockBays);
+    syncSlider('insp-sld-crew', 'insp-val-crew', dm.handlingCrew);
+    setChecked('insp-chk-mech', Boolean(dm.mechanizedDock));
+    setChecked('insp-chk-slot', dm.storagePolicy === 'slotting');
+    setText('insp-whops-note', whOps
+      ? `하역 한도 ${dm.handlingCapa} EA/턴 · 입고 대기 ${dm.inboundDockQueue} EA · 보관 초과 ${dm.lastOverflow} EA`
+      : '끄면 도크 하역·보관 용량이 무제한입니다. 켜면 도크 한도 초과 시 체선료·초과보관비가 발생합니다.');
   } else if (sel.id === 'WHOLESALER') {
     syncSlider('insp-sld-r', 'insp-val-r', simState.whMetrics.reviewPeriod);
   } else if (sel.id === 'RETAILER') {
@@ -671,17 +768,29 @@ function syncControlTowerUI(fillRate, supBwe) {
   } else if (sub === 'DISTRIBUTOR') {
     const dc = simState.nodes.DISTRIBUTOR;
     const dm = simState.dcMetrics;
+    const whOps = Boolean(dm.warehouseOpsOpen);
     setText('ct-dc-oh', `${dc.oh} EA`);
     setText('ct-dc-cdqty', `${dm.lastCrossDocked} EA`);
     setText('ct-dc-buf', `${dm.effectiveBuffer} EA`);
     setText('ct-dc-occ', formatDcOccupancy(dc.oh, dm.capacityMax));
+    setText('ct-dc-dock', whOps ? `${dm.handlingCapa} EA · 대기 ${dm.inboundDockQueue}` : '무제한');
     setText('ct-dc-cost', `$${Math.round(dc.costAcc).toLocaleString()}`);
     syncSlider('ct-dc-sld-cd', 'ct-dc-val-cd', dm.crossDockRate);
+    setChecked('ct-dc-chk-whops', whOps);
+    const wrap = getEl('ct-dc-whops-wrap');
+    if (wrap) wrap.classList.toggle('hidden', !whOps);
+    syncSlider('ct-dc-sld-cap', 'ct-dc-val-cap', dm.capacityMax);
+    syncSlider('ct-dc-sld-bays', 'ct-dc-val-bays', dm.dockBays);
+    syncSlider('ct-dc-sld-crew', 'ct-dc-val-crew', dm.handlingCrew);
+    setChecked('ct-dc-chk-mech', Boolean(dm.mechanizedDock));
+    setChecked('ct-dc-chk-slot', dm.storagePolicy === 'slotting');
     syncSlider('ct-dc-sld-lt', 'ct-dc-val-lt', dc.plannedLT);
     syncSlider('ct-dc-sld-ss', 'ct-dc-val-ss', dc.safetyStock);
     syncSlider('ct-dc-sld-batch', 'ct-dc-val-batch', dc.batchSize);
     setChecked('ct-dc-chk-oo', dc.trackOO);
-    setText('ct-dc-pipe', formatPipelineSummary('DC_TO_WH'));
+    setText('ct-dc-pipe', whOps
+      ? `하역 한도 ${dm.handlingCapa} EA (가동률 ${dm.dockUtilPct}%) · 체선료 $${Math.round(dm.demurrageCostAcc || 0)} · 초과보관비 $${Math.round(dm.overflowCostAcc || 0)} · 하역비 $${Math.round(dm.handlingCostAcc || 0)}  |  출고: ${formatPipelineSummary('DC_TO_WH')}`
+      : formatPipelineSummary('DC_TO_WH'));
 
   } else if (sub === 'WHOLESALER') {
     const wh = simState.nodes.WHOLESALER;
