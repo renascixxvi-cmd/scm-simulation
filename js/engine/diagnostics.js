@@ -4,21 +4,22 @@
 // 3) OEE 6대 로스 파레토 분해 (고장 · 셋업/SMED · 속도/미세정지 · 불량)
 // 4) Kingman 식 대기시간 분석기 & u/(1-u) 비선형 폭증 곡선
 
-import { OEE, PROCESS_OPEN } from '../config.js';
+import { OEE, normalizeShiftHours, getFactoryTurnMinutes } from '../config.js';
 import { ensureProcessStages, stageCapacity } from './process.js';
 
 export function computeTaktAndBalance(state) {
   const fm = state.facMetrics;
   ensureProcessStages(fm);
   const demand = Math.max(1, Number(state.lastDemand) || Number(state.baseDemand) || 40);
-  const turnMin = PROCESS_OPEN.turnMinutes;
+  const shiftHours = normalizeShiftHours(fm.shiftHours);
+  const turnMin = getFactoryTurnMinutes(fm);
   const taktMin = +(turnMin / demand).toFixed(2);
   const otMult = fm.overtime ? OEE.overtimeCapaMultiplier : 1;
 
   const stages = fm.stages.map((st) => {
     const effWorkersSpeed = Math.max(0.05, (st.workers || 0) * (st.speed || 0) * otMult);
     const effCtMin = +(st.processTime / effWorkersSpeed).toFixed(2);
-    const capa = stageCapacity(st, fm.overtime);
+    const capa = stageCapacity(st, fm.overtime, shiftHours);
     return {
       id: st.id,
       name: st.name,
@@ -38,6 +39,8 @@ export function computeTaktAndBalance(state) {
 
   return {
     demand,
+    shiftHours,
+    turnMin,
     taktMin,
     maxCt,
     balanceLossPct,
@@ -48,7 +51,8 @@ export function computeTaktAndBalance(state) {
 export function computeUtilAndEfficiency(state) {
   const fm = state.facMetrics;
   const actual = Math.max(0, Number(fm.lastProd) || 0);
-  const designCap = Math.max(1, Number(fm.designCapa) || 110);
+  const shiftMult = normalizeShiftHours(fm.shiftHours) / 8;
+  const designCap = Math.max(1, (Number(fm.designCapa) || 110) * shiftMult);
   const effCap = Math.max(1, Number(fm.effCapa) || 1);
   const utilizationPct = Math.min(100, +((actual / designCap) * 100).toFixed(1));
   const efficiencyPct = Math.min(120, +((actual / effCap) * 100).toFixed(1));
@@ -63,7 +67,8 @@ export function computeUtilAndEfficiency(state) {
 
 export function computeSixBigLosses(state) {
   const fm = state.facMetrics;
-  const plannedMin = PROCESS_OPEN.turnMinutes;
+  const shiftHours = normalizeShiftHours(fm.shiftHours);
+  const plannedMin = getFactoryTurnMinutes(fm);
 
   let breakdownPct = Math.max(0, 100 - (fm.baseA || 90));
   if (fm.processOpen && Array.isArray(fm.stages) && fm.stages.length) {
@@ -106,6 +111,7 @@ export function computeSixBigLosses(state) {
     .sort((a, b) => b.minutes - a.minutes);
 
   return {
+    shiftHours,
     plannedMin,
     productiveMin,
     totalLossMin,
@@ -170,10 +176,11 @@ export function deriveFactoryKingman(state) {
   const ce = 0.5;
   const baseTe = bottleneck ? Math.max(0.2, bottleneck.processTime / Math.max(0.5, bottleneck.workers * bottleneck.speed)) : 0.8;
 
+  const turnMin = getFactoryTurnMinutes(fm);
   const pFail = bottleneck ? Math.max(0.005, bottleneck.failureProb || 0.02) : 0.02;
   const mttrTurns = bottleneck ? Math.max(1, bottleneck.repairTime || 2) : 2;
-  const mtbfMin = Math.round(((1 - pFail) / pFail) * PROCESS_OPEN.turnMinutes);
-  const mttrMin = mttrTurns * PROCESS_OPEN.turnMinutes;
+  const mtbfMin = Math.round(((1 - pFail) / pFail) * turnMin);
+  const mttrMin = mttrTurns * turnMin;
 
   const effCap = Math.max(1, fm.effCapa || 70);
   const demand = Math.max(1, state.lastDemand || state.baseDemand || 40);

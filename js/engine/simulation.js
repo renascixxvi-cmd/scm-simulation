@@ -26,7 +26,8 @@ import {
   RAW,
   LEAD_TIME,
   HISTORY_LIMIT,
-  getSupplyChainModel
+  getSupplyChainModel,
+  normalizeShiftHours
 } from '../config.js';
 import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed, normalizeDemandCv } from './demand.js';
 import { mulberry32, deriveProcessSeed } from './rng.js';
@@ -232,6 +233,12 @@ export function applyDcCenterType(centerTypeId) {
   return preset;
 }
 
+export function setFactoryShiftHours(hours) {
+  simState.facMetrics.shiftHours = normalizeShiftHours(hours);
+  syncFactoryDerived();
+  return simState.facMetrics.shiftHours;
+}
+
 export function applySupplyChainModel(modelId) {
   const model = getSupplyChainModel(modelId);
   simState.modelId = model.id;
@@ -243,6 +250,9 @@ export function applySupplyChainModel(modelId) {
   Object.assign(simState.dcMetrics, INITIAL_DC_METRICS, (model.metrics && model.metrics.dc) || {});
   Object.assign(simState.whMetrics, INITIAL_WH_METRICS, (model.metrics && model.metrics.wh) || {});
   Object.assign(simState.retMetrics, INITIAL_RET_METRICS, (model.metrics && model.metrics.ret) || {});
+  simState.facMetrics.shiftHours = normalizeShiftHours(
+    (model.metrics && model.metrics.fac && model.metrics.fac.shiftHours) || INITIAL_FAC_METRICS.shiftHours
+  );
 
   simState.posSharing = Boolean(model.run && model.run.posSharing);
   simState.facMetrics.processOpen = Boolean(model.run && model.run.processOpen);

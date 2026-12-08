@@ -985,6 +985,12 @@ tr.is-bypassed {
   gap: 6px;
   margin-top: 2px;
 }
+.shift-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
 .dc-type-btn {
   border: 1px solid var(--border-strong);
   background: var(--surface-alt);

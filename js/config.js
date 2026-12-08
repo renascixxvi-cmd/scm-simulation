@@ -113,8 +113,25 @@ export const INITIAL_FAC_METRICS = {
   starvationAcc: 0,
   setupLossPct: 6,
   smedEnabled: false,
-  smedCostAcc: 0
+  smedCostAcc: 0,
+  shiftHours: 8
 };
+
+export const FACTORY_SHIFTS = {
+  8:  { hours: 8,  label: '1교대 (8h)',  short: '1교대 8h',  minutes: 480,  mult: 1 },
+  16: { hours: 16, label: '2교대 (16h)', short: '2교대 16h', minutes: 960,  mult: 2 },
+  24: { hours: 24, label: '3교대 (24h)', short: '3교대 24h', minutes: 1440, mult: 3 }
+};
+
+export function normalizeShiftHours(hours) {
+  const h = Number(hours);
+  if (h === 16 || h === 24) return h;
+  return 8;
+}
+
+export function getFactoryTurnMinutes(fm) {
+  return normalizeShiftHours(fm && fm.shiftHours) * 60;
+}
 
 export const INITIAL_DC_METRICS = {
   crossDockRate: 20,
@@ -223,19 +240,19 @@ export const FACTORY = {
 };
 
 // 공정 오픈 모드가 꺼져 있으면 아래 값은 생산과 비용에 들어가지 않습니다.
-// 한 턴의 작업시간은 60분입니다.
-// 공정 능력(EA/턴) = floor(작업자 × 속도배율 × 60 / 단위가공시간(분)).
+// 기본 1교대(8시간) 작업시간은 480분, 2교대 960분, 3교대 1,440분입니다.
+// 공정 능력(EA/턴) = floor(작업자 × 속도배율 × 일일가동시간(분) / 단위가공시간(분)).
 // 특근이면 그 능력에 OEE.overtimeCapaMultiplier(1.2)를 곱합니다.
-// 인건비는 모드가 켜진 턴에만, 그 턴의 작업자 수 × workerCostPerTurn.
+// 인건비는 모드가 켜진 턴에만, 작업자 수 × workerCostPerTurn × (shiftHours / 8).
 // 수리비는 그 턴에 고장 중인 공정 하나당 repairCostPerTurn.
 // 고장·불량 난수는 수요 시드와 다른 스트림입니다.
 export const PROCESS_OPEN = {
-  turnMinutes: 60,
+  turnMinutes: 480,
   workerCostPerTurn: 4,
   repairCostPerTurn: 25,
   emergencyRepairCost: 40,
   limits: {
-    processTime: { min: 1, max: 20 },
+    processTime: { min: 8, max: 160 },
     speed: { min: 0.5, max: 2 },
     workers: { min: 0, max: 12 },
     failureProb: { min: 0, max: 0.3 },
@@ -243,11 +260,11 @@ export const PROCESS_OPEN = {
     defectRate: { min: 0, max: 0.3 }
   },
   stages: [
-    { id: 'INPUT', name: '투입', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
-    { id: 'MACHINE', name: '가공', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
-    { id: 'ASSEMBLY', name: '조립', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
-    { id: 'INSPECT', name: '검사', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2, hasDefect: true, defectRate: 0.05 },
-    { id: 'PACK', name: '포장', processTime: 4, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 }
+    { id: 'INPUT', name: '투입', processTime: 32, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'MACHINE', name: '가공', processTime: 32, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'ASSEMBLY', name: '조립', processTime: 32, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 },
+    { id: 'INSPECT', name: '검사', processTime: 32, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2, hasDefect: true, defectRate: 0.05 },
+    { id: 'PACK', name: '포장', processTime: 32, speed: 1, workers: 5, failureProb: 0.02, repairTime: 2 }
   ]
 };
 
@@ -336,7 +353,7 @@ export const DC_CENTER_TYPES = {
 export const DC_CENTER_TYPE_IDS = ['STORAGE_HUB', 'DISTRIBUTION_DC', 'DELIVERY_CAMP', 'INTEGRATED_FC'];
 
 export const SIM_CLOCK = {
-  turnsPerDay: 8,
+  turnsPerDay: 1,
   startHour: 6
 };
 
@@ -344,9 +361,9 @@ export function formatSimClock(turn, turnProgress = 0) {
   const safeTurn = Math.max(0, Number(turn) || 0);
   const safeProg = Math.max(0, Math.min(1, Number(turnProgress) || 0));
   const clockTurn = safeTurn + safeProg;
-  const totalHours = SIM_CLOCK.startHour + clockTurn * (24 / SIM_CLOCK.turnsPerDay);
-  const day = Math.floor(totalHours / 24) + 1;
-  const hourFloat = totalHours % 24;
+  const day = Math.floor(clockTurn) + 1;
+  const frac = clockTurn - Math.floor(clockTurn);
+  const hourFloat = (SIM_CLOCK.startHour + frac * 24) % 24;
   const hour = Math.floor(hourFloat);
   const minute = Math.floor((hourFloat - hour) * 60);
 
@@ -464,6 +481,7 @@ export const SUPPLY_CHAIN_MODELS = {
     },
     run: { posSharing: true, processOpen: false },
     metrics: {
+      fac: { shiftHours: 16 },
       dc: {
         centerType: 'INTEGRATED_FC',
         crossDockRate: 55,
@@ -498,6 +516,7 @@ export const SUPPLY_CHAIN_MODELS = {
     },
     run: { posSharing: true, processOpen: false },
     metrics: {
+      fac: { shiftHours: 16 },
       dc: {
         centerType: 'DISTRIBUTION_DC',
         crossDockRate: 70,
@@ -534,6 +553,7 @@ export const SUPPLY_CHAIN_MODELS = {
     run: { posSharing: false, processOpen: true },
     metrics: {
       sup: { moq: 60 },
+      fac: { shiftHours: 24 },
       dc: {
         centerType: 'STORAGE_HUB',
         crossDockRate: 10,
@@ -569,6 +589,7 @@ export const SUPPLY_CHAIN_MODELS = {
     metrics: {
       raw: { customsLT: 2, dailyCapa: 100 },
       sup: { moq: 50 },
+      fac: { shiftHours: 8 },
       dc: {
         centerType: 'STORAGE_HUB',
         crossDockRate: 15,

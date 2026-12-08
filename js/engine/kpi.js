@@ -5,7 +5,8 @@ import {
   NODE_IDS,
   OEE,
   LOST_SALES_UNIT_COST,
-  BULLWHIP
+  BULLWHIP,
+  normalizeShiftHours
 } from '../config.js';
 
 // 로트가 작을수록 스테이션 B 셋업이 잦아지고 가용률(A)이 깎입니다.
@@ -18,7 +19,8 @@ export function updateFactoryOee(fm) {
   const oeeFrac = (fm.effA / 100) * (fm.baseP / 100) * (fm.baseQ / 100);
   fm.oee = +(oeeFrac * 100).toFixed(1);
   const overtimeMultiplier = fm.overtime ? OEE.overtimeCapaMultiplier : 1.0;
-  fm.effCapa = Math.max(OEE.minEffectiveCapa, Math.round(fm.designCapa * oeeFrac * overtimeMultiplier));
+  const shiftMult = normalizeShiftHours(fm.shiftHours) / 8;
+  fm.effCapa = Math.max(OEE.minEffectiveCapa, Math.round(fm.designCapa * shiftMult * oeeFrac * overtimeMultiplier));
 }
 
 export function lostSalesCost(lostQty) {

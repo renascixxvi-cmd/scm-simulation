@@ -29,10 +29,15 @@ import {
   advanceTurn,
   applySupplyChainModel,
   applyDcCenterType,
+  setFactoryShiftHours,
   isNodeBypassed,
   setWholesalerBypass,
   repairFactoryStage
 } from '../js/engine/simulation.js';
+import {
+  stageCapacity,
+  processCostRates
+} from '../js/engine/process.js';
 import {
   NODE_IDS,
   DEMAND,
@@ -262,30 +267,31 @@ test('models: D2C model bypasses WHOLESALER with zero cost/OH and B2B enables pr
   assert.ok(simState.nodes.WHOLESALER.oh > 0);
 });
 
-test('clock: formatSimClock maps turns and turnProgress accurately across days and phases', () => {
+test('clock: formatSimClock maps 1 Turn = 1 Day across intraday timelapse phases', () => {
   const c0 = formatSimClock(0, 0);
   assert.equal(c0.day, 1);
   assert.equal(c0.hhmm, '06:00');
   assert.equal(c0.phaseKey, 'dawn');
 
-  const c2 = formatSimClock(2, 0);
-  assert.equal(c2.day, 1);
-  assert.equal(c2.hhmm, '12:00');
-  assert.equal(c2.phaseKey, 'day');
+  const cNoon = formatSimClock(0, 0.25);
+  assert.equal(cNoon.day, 1);
+  assert.equal(cNoon.hhmm, '12:00');
+  assert.equal(cNoon.phaseKey, 'day');
 
-  const c4 = formatSimClock(4, 0);
-  assert.equal(c4.day, 1);
-  assert.equal(c4.hhmm, '18:00');
-  assert.equal(c4.phaseKey, 'sunset');
+  const cSunset = formatSimClock(0, 0.5);
+  assert.equal(cSunset.day, 1);
+  assert.equal(cSunset.hhmm, '18:00');
+  assert.equal(cSunset.phaseKey, 'sunset');
 
-  const c6 = formatSimClock(6, 0);
-  assert.equal(c6.day, 2);
-  assert.equal(c6.hhmm, '00:00');
-  assert.equal(c6.phaseKey, 'night');
+  const cMidnight = formatSimClock(0, 0.75);
+  assert.equal(cMidnight.day, 1);
+  assert.equal(cMidnight.hhmm, '00:00');
+  assert.equal(cMidnight.phaseKey, 'night');
 
-  const cHalf = formatSimClock(0, 0.5);
-  assert.equal(cHalf.hhmm, '07:30');
-  assert.equal(cHalf.phaseKey, 'day');
+  const cNextDay = formatSimClock(1, 0);
+  assert.equal(cNextDay.day, 2);
+  assert.equal(cNextDay.hhmm, '06:00');
+  assert.equal(cNextDay.phaseKey, 'dawn');
 });
 
 test('process: repairFactoryStage clears breakdown and charges emergency repair cost', () => {
@@ -445,4 +451,57 @@ test('dc center types & coldchain spoilage: archetypes switch cleanly and coldch
   // Restore traditional default
   applySupplyChainModel('traditional');
   assert.equal(simState.dcMetrics.spoilageRate, 0);
+});
+
+test('shifts: 8h/16h/24h shift system scales capacity, labor cost, Takt, 6 Big Losses, and industry presets', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  assert.equal(simState.facMetrics.shiftHours, 8);
+  const stage = simState.facMetrics.stages[0];
+
+  const cap8 = stageCapacity(stage, false, 8);
+  const cap16 = stageCapacity(stage, false, 16);
+  const cap24 = stageCapacity(stage, false, 24);
+  assert.equal(cap8, 75);
+  assert.equal(cap16, 150);
+  assert.equal(cap24, 225);
+
+  setFactoryShiftHours(8);
+  const cost8 = processCostRates(simState.facMetrics).workerCost;
+  const eff8 = simState.facMetrics.effCapa;
+  const takt8 = computeTaktAndBalance(simState);
+  const loss8 = computeSixBigLosses(simState);
+  assert.equal(takt8.turnMin, 480);
+  assert.equal(loss8.plannedMin, 480);
+
+  setFactoryShiftHours(16);
+  const cost16 = processCostRates(simState.facMetrics).workerCost;
+  const eff16 = simState.facMetrics.effCapa;
+  const takt16 = computeTaktAndBalance(simState);
+  const loss16 = computeSixBigLosses(simState);
+  assert.equal(cost16, cost8 * 2);
+  assert.ok(eff16 >= eff8 * 2 - 1 && eff16 <= eff8 * 2 + 1);
+  assert.equal(takt16.turnMin, 960);
+  assert.equal(takt16.taktMin, +(960 / takt16.demand).toFixed(2));
+  assert.equal(loss16.plannedMin, 960);
+
+  setFactoryShiftHours(24);
+  const cost24 = processCostRates(simState.facMetrics).workerCost;
+  const takt24 = computeTaktAndBalance(simState);
+  const loss24 = computeSixBigLosses(simState);
+  assert.equal(cost24, cost8 * 3);
+  assert.equal(takt24.turnMin, 1440);
+  assert.equal(loss24.plannedMin, 1440);
+
+  // Industry shift defaults
+  applySupplyChainModel('d2c');
+  assert.equal(simState.facMetrics.shiftHours, 16);
+  applySupplyChainModel('coldchain');
+  assert.equal(simState.facMetrics.shiftHours, 16);
+  applySupplyChainModel('b2b_mto');
+  assert.equal(simState.facMetrics.shiftHours, 24);
+  applySupplyChainModel('global_import');
+  assert.equal(simState.facMetrics.shiftHours, 8);
+  applySupplyChainModel('traditional');
+  assert.equal(simState.facMetrics.shiftHours, 8);
 });

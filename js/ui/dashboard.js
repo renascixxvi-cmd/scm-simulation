@@ -1,8 +1,8 @@
 // 상단 바, 우측 인스펙터, 전체 요약(CT), 컷어웨이 카드.
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
-import { NODE_IDS, NODE_META, DC_CENTER_TYPES, getNodeDisplayMeta, formatSimClock } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, isNodeBypassed } from '../engine/simulation.js';
+import { NODE_IDS, NODE_META, DC_CENTER_TYPES, FACTORY_SHIFTS, normalizeShiftHours, getNodeDisplayMeta, formatSimClock } from '../config.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, setFactoryShiftHours, isNodeBypassed } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
 import { computeTaktAndBalance, computeUtilAndEfficiency, computeSixBigLosses, deriveFactoryKingman } from '../engine/diagnostics.js';
@@ -215,9 +215,19 @@ function renderFocusedInteriorCard() {
       { lbl: '셋업 손실 (B)', val: `-${fm.setupLossPct}%p` },
       { lbl: '공정 WIP', val: `${fm.wip} EA` }
     ]);
+    const shiftHrs = normalizeShiftHours(fm.shiftHours);
+    const shiftInfo = FACTORY_SHIFTS[shiftHrs];
     if (needRebuild) {
       ctrlEl.dataset.builtFor = id;
       ctrlEl.innerHTML = `
+              <div class="slider-item">
+                <div class="slider-head"><span>공장 교대제</span><strong id="int-fac-shift-lbl">${shiftInfo.label} · ${shiftInfo.minutes}분</strong></div>
+                <div id="int-fac-shift-group" class="shift-grid">
+                  <button type="button" class="dc-type-btn ${shiftHrs === 8 ? 'active' : ''}" data-shift="8">1교대 (8h)</button>
+                  <button type="button" class="dc-type-btn ${shiftHrs === 16 ? 'active' : ''}" data-shift="16">2교대 (16h)</button>
+                  <button type="button" class="dc-type-btn ${shiftHrs === 24 ? 'active' : ''}" data-shift="24">3교대 (24h)</button>
+                </div>
+              </div>
               <div class="slider-item">
                 <div class="slider-head"><span>목표 생산 로트 크기</span><strong id="int-val-lot">${fm.lotSize} EA</strong></div>
                 <input id="int-sld-lot" type="range" min="10" max="80" step="5" value="${fm.lotSize}" />
@@ -234,8 +244,21 @@ function renderFocusedInteriorCard() {
               </label>
               <div id="int-process-root"></div>
             `;
+      delete uiCache.el['int-fac-shift-lbl']; delete uiCache.text['int-fac-shift-lbl']; delete uiCache.el['int-fac-shift-group'];
       delete uiCache.el['int-sld-lot']; delete uiCache.el['int-val-lot']; delete uiCache.text['int-val-lot'];
       delete uiCache.el['int-chk-ot']; delete uiCache.el['int-chk-smed'];
+      const intShiftGrp = getEl('int-fac-shift-group');
+      if (intShiftGrp) {
+        intShiftGrp.querySelectorAll('[data-shift]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const h = setFactoryShiftHours(Number(btn.dataset.shift));
+            const info = FACTORY_SHIFTS[h];
+            if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+            syncAllUI();
+            showToast(`교대제 전환: ${info.label} (일일 ${info.minutes}분 · 유효 Capa ${simState.facMetrics.effCapa} EA)`);
+          });
+        });
+      }
       getEl('int-sld-lot').addEventListener('input', (e) => {
         simState.facMetrics.lotSize = Number(e.target.value);
         syncFactoryDerived();
@@ -254,6 +277,13 @@ function renderFocusedInteriorCard() {
         showToast(e.target.checked ? 'SMED 셋업 외부화 ON (셋업 손실 -55%, $10/턴)' : 'SMED 셋업 외부화 OFF');
       });
     } else {
+      setText('int-fac-shift-lbl', `${shiftInfo.label} · ${shiftInfo.minutes}분`);
+      const intShiftGrp = getEl('int-fac-shift-group');
+      if (intShiftGrp) {
+        intShiftGrp.querySelectorAll('[data-shift]').forEach((btn) => {
+          btn.classList.toggle('active', Number(btn.dataset.shift) === shiftHrs);
+        });
+      }
       syncSlider('int-sld-lot', 'int-val-lot', `${fm.lotSize} EA`);
       setChecked('int-chk-ot', fm.overtime);
       setChecked('int-chk-smed', Boolean(fm.smedEnabled));
@@ -665,6 +695,15 @@ function sync3DInspectorUI(fillRate, supBwe) {
     syncSlider('insp-sld-moq', 'insp-val-moq', simState.supMetrics.moq);
   } else if (sel.id === 'FACTORY') {
     const fm = simState.facMetrics;
+    const shiftHrs = normalizeShiftHours(fm.shiftHours);
+    const shiftInfo = FACTORY_SHIFTS[shiftHrs];
+    setText('insp-fac-shift-lbl', `${shiftInfo.label} · ${shiftInfo.minutes}분`);
+    const inspShiftGrp = getEl('insp-fac-shift-group');
+    if (inspShiftGrp) {
+      inspShiftGrp.querySelectorAll('[data-shift]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.shift) === shiftHrs);
+      });
+    }
     syncSlider('insp-sld-lot', 'insp-val-lot', fm.lotSize);
     setChecked('insp-chk-overtime', fm.overtime);
     setChecked('insp-chk-smed', Boolean(fm.smedEnabled));
@@ -795,6 +834,15 @@ function syncControlTowerUI(fillRate, supBwe) {
   } else if (sub === 'FACTORY') {
     const fac = simState.nodes.FACTORY;
     const fm = simState.facMetrics;
+    const shiftHrs = normalizeShiftHours(fm.shiftHours);
+    const shiftInfo = FACTORY_SHIFTS[shiftHrs];
+    setText('ct-fac-shift-lbl', `${shiftInfo.label} · ${shiftInfo.minutes}분`);
+    const ctShiftGrp = getEl('ct-fac-shift-group');
+    if (ctShiftGrp) {
+      ctShiftGrp.querySelectorAll('[data-shift]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.shift) === shiftHrs);
+      });
+    }
     setText('ct-fac-oee', `${fm.oee}%`);
     setText('ct-fac-capa', `${fm.effCapa} EA`);
     setText('ct-fac-rmfg', `${fm.rmStock} / ${fac.oh} EA`);
