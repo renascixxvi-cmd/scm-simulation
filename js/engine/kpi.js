@@ -11,7 +11,8 @@ import {
 // 로트가 작을수록 스테이션 B 셋업이 잦아지고 가용률(A)이 깎입니다.
 // fm 객체를 직접 고칩니다 (setupLossPct, effA, oee, effCapa).
 export function updateFactoryOee(fm) {
-  const setupLoss = Math.max(0, Math.round((OEE.lotSizeRef - fm.lotSize) * OEE.setupLossFactor));
+  const rawSetupLoss = Math.max(0, Math.round((OEE.lotSizeRef - fm.lotSize) * OEE.setupLossFactor));
+  const setupLoss = fm.smedEnabled ? Math.round(rawSetupLoss * OEE.smedSetupRetention) : rawSetupLoss;
   fm.setupLossPct = setupLoss;
   fm.effA = Math.max(OEE.minAvailability, fm.baseA - setupLoss);
   const oeeFrac = (fm.effA / 100) * (fm.baseP / 100) * (fm.baseQ / 100);

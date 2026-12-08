@@ -313,6 +313,13 @@ export function bindEvents(commitTurn) {
     syncAllUI();
     showToast(e.target.checked ? '긴급 특근 가동 (유효 Capa +20%)' : '긴급 특근 해제');
   });
+  getEl('insp-chk-smed').addEventListener('change', (e) => {
+    simState.facMetrics.smedEnabled = e.target.checked;
+    playToggle(e.target.checked);
+    syncFactoryDerived();
+    syncAllUI();
+    showToast(e.target.checked ? 'SMED 셋업 외부화 ON (셋업 손실 -55%, $10/턴)' : 'SMED 셋업 외부화 OFF');
+  });
   getEl('insp-sld-cd').addEventListener('input', (e) => {
     simState.dcMetrics.crossDockRate = Number(e.target.value);
     if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
@@ -378,6 +385,13 @@ export function bindEvents(commitTurn) {
 
   getEl('ct-fac-sld-lot').addEventListener('input', (e) => { simState.facMetrics.lotSize = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
   getEl('ct-fac-chk-ot').addEventListener('change', (e) => { simState.facMetrics.overtime = e.target.checked; syncFactoryDerived(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });
+  getEl('ct-fac-chk-smed').addEventListener('change', (e) => {
+    simState.facMetrics.smedEnabled = e.target.checked;
+    playToggle(e.target.checked);
+    syncFactoryDerived();
+    syncAllUI();
+    showToast(e.target.checked ? 'SMED 셋업 외부화 ON (셋업 손실 -55%, $10/턴)' : 'SMED 셋업 외부화 OFF');
+  });
   getEl('ct-fac-sld-a').addEventListener('input', (e) => { simState.facMetrics.baseA = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
   getEl('ct-fac-sld-p').addEventListener('input', (e) => { simState.facMetrics.baseP = Number(e.target.value); syncFactoryDerived(); syncAllUI(); });
   getEl('ct-fac-sld-q').addEventListener('input', (e) => { simState.facMetrics.baseQ = Number(e.target.value); syncFactoryDerived(); if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState); syncAllUI(); });

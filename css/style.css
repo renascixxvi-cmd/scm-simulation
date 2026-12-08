@@ -832,3 +832,54 @@ tr.is-bypassed {
 .sim-float-pop.is-warn   { background: #f59e0b; color: #ffffff; }
 .sim-float-pop.is-ok     { background: #10b981; color: #ffffff; }
 .sim-float-pop.is-info   { background: #2563eb; color: #ffffff; }
+
+/* Factory Diagnostics Grid & Kingman 3-Way Prescription Cards */
+.ct-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 1120px) {
+  .ct-grid-3 { grid-template-columns: 1fr; }
+}
+.diag-rx-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 1020px) {
+  .diag-rx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.diag-rx-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.diag-rx-card.is-good {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.diag-rx-card.is-warn {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.diag-rx-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  margin-bottom: 4px;
+}
+.diag-rx-card.is-good .diag-rx-tag { color: #166534; }
+.diag-rx-card.is-warn .diag-rx-tag { color: #b91c1c; }
+.diag-rx-val {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 3px;
+}
+.diag-rx-sub {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.35;
+}

@@ -17,6 +17,7 @@ import {
   INITIAL_RET_METRICS,
   RESET,
   POS_FORECAST,
+  OEE,
   FACTORY,
   DC,
   WH_ACTIVITY,
@@ -299,6 +300,7 @@ export function initSim(preserveSettings = true) {
   simState.supMetrics.lastBatchSurge = 0;
 
   simState.facMetrics.overtimeCostAcc = 0;
+  simState.facMetrics.smedCostAcc = 0;
   simState.facMetrics.rmStock = INITIAL_FAC_METRICS.rmStock;
   simState.facMetrics.wip = INITIAL_FAC_METRICS.wip;
   simState.facMetrics.lastProd = RESET.factoryLastProd;
@@ -591,6 +593,10 @@ export function advanceTurn() {
     const otCost = FACTORY.overtimeFixedCost + actualProd * FACTORY.overtimeUnitCost;
     fm.overtimeCostAcc += otCost;
     fac.costAcc += otCost;
+  }
+  if (fm.smedEnabled) {
+    fm.smedCostAcc = (fm.smedCostAcc || 0) + OEE.smedCostPerTurn;
+    fac.costAcc += OEE.smedCostPerTurn;
   }
 
   // 원자재 발주. 보유는 완제품 oh가 아니라 원자재 rmStock입니다.

@@ -155,7 +155,8 @@ export function refreshOpenProcessMetrics(fm) {
   const rate = fm.effCapa > 0 ? fm.effCapa : 0;
   fm.wipTurns = rate > 0 ? +((bufferWip(fm) || fm.wip || 0) / rate).toFixed(2) : 0;
 
-  const setupLoss = Math.max(0, Math.round((OEE.lotSizeRef - fm.lotSize) * OEE.setupLossFactor));
+  const rawSetupLoss = Math.max(0, Math.round((OEE.lotSizeRef - fm.lotSize) * OEE.setupLossFactor));
+  const setupLoss = fm.smedEnabled ? Math.round(rawSetupLoss * OEE.smedSetupRetention) : rawSetupLoss;
   fm.setupLossPct = setupLoss;
   const availability = fm.stages.reduce((sum, stage) => sum + stageAvailability(stage), 0) / fm.stages.length;
   fm.effA = Math.max(0, +((availability * 100) - setupLoss).toFixed(1));
