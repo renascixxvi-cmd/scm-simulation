@@ -5,6 +5,7 @@ import { NODE_IDS, NODE_META, getNodeDisplayMeta, formatSimClock } from '../conf
 import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, isNodeBypassed } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
+import { computeTaktAndBalance, computeUtilAndEfficiency, computeSixBigLosses, deriveFactoryKingman } from '../engine/diagnostics.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, setChecked, showToast, syncSlider } from './dom.js';
 import { redrawVisibleCharts } from './charts.js';
@@ -226,9 +227,15 @@ function renderFocusedInteriorCard() {
                 <input id="int-chk-ot" type="checkbox" ${fm.overtime ? 'checked' : ''} />
                 <span class="switch"></span>
               </label>
+              <label class="toggle-wrap toggle-row">
+                <span>SMED 셋업 외부화 (-55%, $10/턴)</span>
+                <input id="int-chk-smed" type="checkbox" ${fm.smedEnabled ? 'checked' : ''} />
+                <span class="switch"></span>
+              </label>
               <div id="int-process-root"></div>
             `;
-      delete uiCache.el['int-sld-lot']; delete uiCache.el['int-val-lot']; delete uiCache.text['int-val-lot']; delete uiCache.el['int-chk-ot'];
+      delete uiCache.el['int-sld-lot']; delete uiCache.el['int-val-lot']; delete uiCache.text['int-val-lot'];
+      delete uiCache.el['int-chk-ot']; delete uiCache.el['int-chk-smed'];
       getEl('int-sld-lot').addEventListener('input', (e) => {
         simState.facMetrics.lotSize = Number(e.target.value);
         syncFactoryDerived();
@@ -240,9 +247,16 @@ function renderFocusedInteriorCard() {
         if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
         syncAllUI();
       });
+      getEl('int-chk-smed').addEventListener('change', (e) => {
+        simState.facMetrics.smedEnabled = e.target.checked;
+        syncFactoryDerived();
+        syncAllUI();
+        showToast(e.target.checked ? 'SMED 셋업 외부화 ON (셋업 손실 -55%, $10/턴)' : 'SMED 셋업 외부화 OFF');
+      });
     } else {
       syncSlider('int-sld-lot', 'int-val-lot', `${fm.lotSize} EA`);
       setChecked('int-chk-ot', fm.overtime);
+      setChecked('int-chk-smed', Boolean(fm.smedEnabled));
     }
   } else if (id === 'DISTRIBUTOR') {
     const dm = simState.dcMetrics;
@@ -622,6 +636,7 @@ function sync3DInspectorUI(fillRate, supBwe) {
     const fm = simState.facMetrics;
     syncSlider('insp-sld-lot', 'insp-val-lot', fm.lotSize);
     setChecked('insp-chk-overtime', fm.overtime);
+    setChecked('insp-chk-smed', Boolean(fm.smedEnabled));
     setChecked('insp-chk-process', Boolean(fm.processOpen));
     setText('insp-process-note', fm.processOpen
       ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · 재공 ${fm.wip} EA`
@@ -750,6 +765,7 @@ function syncControlTowerUI(fillRate, supBwe) {
       : '닫힘');
     syncSlider('ct-fac-sld-lot', 'ct-fac-val-lot', fm.lotSize);
     setChecked('ct-fac-chk-ot', fm.overtime);
+    setChecked('ct-fac-chk-smed', Boolean(fm.smedEnabled));
     syncSlider('ct-fac-sld-a', 'ct-fac-val-a', fm.baseA);
     syncSlider('ct-fac-sld-p', 'ct-fac-val-p', fm.baseP);
     syncSlider('ct-fac-sld-q', 'ct-fac-val-q', fm.baseQ);
@@ -762,8 +778,54 @@ function syncControlTowerUI(fillRate, supBwe) {
     syncSlider('ct-fac-sld-batch', 'ct-fac-val-batch', fac.batchSize);
     setChecked('ct-fac-chk-oo', fac.trackOO);
     setText('ct-fac-pipe', fm.processOpen
-      ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 재공체류 ${fm.wipTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · OEE ${fm.oee}% (A ${fm.effA} / P ${fm.openPerformance} / Q ${fm.openQuality}) · 직전 불량 ${fm.lastDefects || 0} EA · 셋업 -${fm.setupLossPct}%p  |  출고: ${formatPipelineSummary('FAC_TO_DC')}`
-      : `Station B 셋업 손실: -${fm.setupLossPct}%p (유효 A: ${fm.effA}%)  |  출고 파이프라인: ${formatPipelineSummary('FAC_TO_DC')}`);
+      ? `병목 ${bottleneckLabel(fm)} · 터치 ${fm.throughputTurns}턴 · 재공체류 ${fm.wipTurns}턴 · 이론 양품 ${fm.effCapa} EA/턴 · OEE ${fm.oee}% (A ${fm.effA} / P ${fm.openPerformance} / Q ${fm.openQuality}) · 직전 불량 ${fm.lastDefects || 0} EA · 셋업 -${fm.setupLossPct}%p${fm.smedEnabled ? ' (SMED)' : ''}  |  출고: ${formatPipelineSummary('FAC_TO_DC')}`
+      : `Station B 셋업 손실: -${fm.setupLossPct}%p${fm.smedEnabled ? ' (SMED 적용)' : ''} (유효 A: ${fm.effA}%)  |  출고 파이프라인: ${formatPipelineSummary('FAC_TO_DC')}`);
+
+    // 공정 진단 KPI 및 Kingman 3대 처방 비교 갱신
+    const taktInfo = computeTaktAndBalance(simState);
+    const ueInfo = computeUtilAndEfficiency(simState);
+    const lossInfo = computeSixBigLosses(simState);
+    const kingmanInfo = deriveFactoryKingman(simState);
+    setText('ct-fac-util', `${ueInfo.utilizationPct}%`);
+    setText('ct-fac-eff', `${ueInfo.efficiencyPct}%`);
+    setText('ct-fac-takt', `${taktInfo.taktMin}분 / ${taktInfo.maxCt}분`);
+    setText('ct-fac-balloss', `${taktInfo.balanceLossPct}%`);
+    setText('ct-fac-toploss', lossInfo.topLoss
+      ? `${lossInfo.topLoss.label} · ${lossInfo.topLoss.minutes.toFixed(1)}분`
+      : '-');
+    setText('ct-fac-wq', `${kingmanInfo.current.wqMin}분`);
+
+    const rxEl = getEl('ct-fac-kingman-rx');
+    if (rxEl) {
+      const cur = kingmanInfo.current;
+      const rx = kingmanInfo.prescriptions;
+      const deltaFmt = (val) => {
+        const d = +(val - cur.wqMin).toFixed(1);
+        return d <= 0 ? `${d}분 개선` : `+${d}분 악화`;
+      };
+      rxEl.innerHTML = `
+        <div class="diag-rx-card">
+          <div class="diag-rx-tag">현재 기준 (${kingmanInfo.bottleneckName})</div>
+          <div class="diag-rx-val">Wq ≈ ${cur.wqMin}분</div>
+          <div class="diag-rx-sub">가동률 u=${cur.uPct}% · Ca=${cur.ca} · 유효 Ce=${cur.ceEff}</div>
+        </div>
+        <div class="diag-rx-card is-good">
+          <div class="diag-rx-tag">처방 ① 보전팀 (MTTR -50%)</div>
+          <div class="diag-rx-val">Wq ≈ ${rx.mttrHalf.wqMin}분</div>
+          <div class="diag-rx-sub">${deltaFmt(rx.mttrHalf.wqMin)} · 고장 변동성(Ce) &amp; u 동시 절감</div>
+        </div>
+        <div class="diag-rx-card is-good">
+          <div class="diag-rx-tag">처방 ② 계획팀 (투입 평준화 Ca -30%)</div>
+          <div class="diag-rx-val">Wq ≈ ${rx.leveled.wqMin}분</div>
+          <div class="diag-rx-sub">${deltaFmt(rx.leveled.wqMin)} · 헤이준카 평준화 투입</div>
+        </div>
+        <div class="diag-rx-card is-warn">
+          <div class="diag-rx-tag">반례 ③ 영업팀 (수주 +6%p 확대)</div>
+          <div class="diag-rx-val">Wq ≈ ${rx.moreOrders.wqMin}분</div>
+          <div class="diag-rx-sub">${deltaFmt(rx.moreOrders.wqMin)} · u=${rx.moreOrders.uPct}% 비선형 폭증</div>
+        </div>
+      `;
+    }
 
   } else if (sub === 'DISTRIBUTOR') {
     const dc = simState.nodes.DISTRIBUTOR;

@@ -111,7 +111,9 @@ export const INITIAL_FAC_METRICS = {
   lastProd: 40,
   starvationLast: 0,
   starvationAcc: 0,
-  setupLossPct: 6
+  setupLossPct: 6,
+  smedEnabled: false,
+  smedCostAcc: 0
 };
 
 export const INITIAL_DC_METRICS = {
@@ -194,6 +196,8 @@ export const LOST_SALES_UNIT_COST = 4.5;
 export const OEE = {
   lotSizeRef: 80,
   setupLossFactor: 0.28,
+  smedSetupRetention: 0.45,
+  smedCostPerTurn: 10,
   minAvailability: 40,
   overtimeCapaMultiplier: 1.2,
   minEffectiveCapa: 10

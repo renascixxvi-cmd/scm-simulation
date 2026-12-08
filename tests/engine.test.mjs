@@ -36,10 +36,18 @@ import {
   NODE_IDS,
   DEMAND,
   LOST_SALES_UNIT_COST,
+  OEE,
   PROCESS_OPEN,
   getNodeDisplayMeta,
   formatSimClock
 } from '../js/config.js';
+import {
+  computeTaktAndBalance,
+  computeUtilAndEfficiency,
+  computeSixBigLosses,
+  computeKingmanAnalysis,
+  deriveFactoryKingman
+} from '../js/engine/diagnostics.js';
 import {
   processInboundUnloading,
   evaluateStorageAndDockCosts,
@@ -344,4 +352,58 @@ test('warehouse: storage & dock handling ops enforce capacity, queue demurrage, 
     advanceTurn();
   }
   assert.ok(simState.dcMetrics.handlingCostAcc > 0);
+});
+
+test('smed: enabling SMED cuts setupLossPct by 55% and charges smedCostPerTurn', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  const fm = simState.facMetrics;
+  fm.lotSize = 20;
+  fm.smedEnabled = false;
+  updateFactoryOee(fm);
+  const baselineSetup = fm.setupLossPct;
+  assert.ok(baselineSetup > 0);
+
+  fm.smedEnabled = true;
+  updateFactoryOee(fm);
+  assert.equal(fm.setupLossPct, Math.round(baselineSetup * OEE.smedSetupRetention));
+  assert.ok(fm.setupLossPct < baselineSetup);
+
+  const prevSmedAcc = fm.smedCostAcc;
+  advanceTurn();
+  assert.equal(fm.smedCostAcc, prevSmedAcc + OEE.smedCostPerTurn);
+
+  fm.smedEnabled = false;
+  updateFactoryOee(fm);
+  assert.equal(fm.setupLossPct, baselineSetup);
+});
+
+test('diagnostics: Takt/Balance, Util vs Efficiency, 6 Big Losses Pareto, and Kingman formula', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  advanceTurn();
+
+  const takt = computeTaktAndBalance(simState);
+  assert.equal(takt.stages.length, 5);
+  assert.equal(takt.taktMin, +(PROCESS_OPEN.turnMinutes / takt.demand).toFixed(2));
+  assert.ok(takt.balanceLossPct >= 0 && takt.balanceLossPct < 100);
+
+  const ue = computeUtilAndEfficiency(simState);
+  assert.ok(ue.utilizationPct >= 0 && ue.utilizationPct <= 100);
+  assert.ok(ue.efficiencyPct >= ue.utilizationPct);
+
+  const pareto = computeSixBigLosses(simState);
+  assert.equal(pareto.items.length, 4);
+  assert.ok(pareto.items[0].minutes >= pareto.items[1].minutes);
+  assert.ok(Math.abs((pareto.productiveMin + pareto.totalLossMin) - pareto.plannedMin) < 0.05);
+
+  // Week 12 lecture benchmark: ca=1, ce=1, u=10/11.76 (~0.8503), te=10, no breakdown -> Wq ≈ 56.8 min
+  const bench = computeKingmanAnalysis({ ca: 1, ce: 1, u: 10 / 11.76, te: 10, mtbfMin: 0, mttrMin: 0 });
+  assert.ok(bench.wqMin >= 55 && bench.wqMin <= 58, `expected ~56.8, got ${bench.wqMin}`);
+  assert.equal(bench.curve.length, 9);
+
+  const facK = deriveFactoryKingman(simState);
+  assert.ok(facK.prescriptions.mttrHalf.wqMin < facK.current.wqMin);
+  assert.ok(facK.prescriptions.leveled.wqMin < facK.current.wqMin);
+  assert.ok(facK.prescriptions.moreOrders.wqMin > facK.current.wqMin);
 });
