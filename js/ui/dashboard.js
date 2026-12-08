@@ -554,7 +554,8 @@ function syncModelChrome() {
     if (!meta) return;
     const bypassed = isNodeBypassed(id);
     const shortLabel = meta.short.split(' ')[0];
-    btn.textContent = `${meta.code} ${shortLabel}`;
+    const nextHtml = `<span class="insp-tab-code">${meta.code}</span><span class="insp-tab-name">${shortLabel}</span>`;
+    if (btn.innerHTML !== nextHtml) btn.innerHTML = nextHtml;
     btn.classList.toggle('is-bypassed', bypassed);
     btn.title = bypassed ? `${meta.name} (현재 모델에서 직배송 생략됨)` : meta.name;
   });
