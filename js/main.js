@@ -20,9 +20,25 @@ import { bindEvents } from './ui/controls.js';
 function commitTurn() {
   advanceTurn();
   simState.turnProgress = 0;
-  playTurnTick(simState.turn);
-  if (sceneRef.current) sceneRef.current.syncTurnState(simState);
   syncAllUI();
+  const hdrTurn = getEl('hdr-turn');
+  if (hdrTurn) {
+    hdrTurn.classList.remove('is-bump');
+    void hdrTurn.offsetWidth;
+    hdrTurn.classList.add('is-bump');
+  }
+  try {
+    playTurnTick(simState.turn);
+  } catch (err) {
+    console.error('Turn Audio Error:', err);
+  }
+  if (sceneRef.current) {
+    try {
+      sceneRef.current.syncTurnState(simState);
+    } catch (err) {
+      console.error('3D Turn Sync Error:', err);
+    }
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -54,14 +70,14 @@ window.addEventListener('DOMContentLoaded', () => {
     if (simState.running) {
       const turnInterval = UI.turnIntervalSec / Math.max(1, simState.speed);
       if (!wasRunning) {
-        // 재생 시작 시 즉시 반응하도록 첫 턴 대기시간을 단축
-        turnAcc = turnInterval * 0.82;
+        turnAcc = 0;
         wasRunning = true;
       } else {
         turnAcc += dt;
       }
       if (turnAcc >= turnInterval) {
-        turnAcc = 0;
+        turnAcc -= turnInterval;
+        if (turnAcc > turnInterval) turnAcc = 0;
         commitTurn();
       }
       simState.turnProgress = Math.min(1, turnAcc / turnInterval);
