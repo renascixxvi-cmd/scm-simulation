@@ -28,6 +28,7 @@ import {
   initSim,
   advanceTurn,
   applySupplyChainModel,
+  applyDcCenterType,
   isNodeBypassed,
   setWholesalerBypass,
   repairFactoryStage
@@ -406,4 +407,42 @@ test('diagnostics: Takt/Balance, Util vs Efficiency, 6 Big Losses Pareto, and Ki
   assert.ok(facK.prescriptions.mttrHalf.wqMin < facK.current.wqMin);
   assert.ok(facK.prescriptions.leveled.wqMin < facK.current.wqMin);
   assert.ok(facK.prescriptions.moreOrders.wqMin > facK.current.wqMin);
+});
+
+test('dc center types & coldchain spoilage: archetypes switch cleanly and coldchain incurs spoilage', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  assert.equal(simState.dcMetrics.warehouseOpsOpen, false);
+  assert.equal(simState.dcMetrics.spoilageRate, 0);
+
+  const dcPreset = applyDcCenterType('DISTRIBUTION_DC');
+  assert.equal(dcPreset.id, 'DISTRIBUTION_DC');
+  assert.equal(simState.dcMetrics.warehouseOpsOpen, true);
+  assert.equal(simState.dcMetrics.crossDockRate, 65);
+  assert.equal(simState.dcMetrics.capacityMax, 240);
+  assert.equal(simState.dcMetrics.storagePolicy, 'slotting');
+
+  const campPreset = applyDcCenterType('DELIVERY_CAMP');
+  assert.equal(campPreset.id, 'DELIVERY_CAMP');
+  assert.equal(simState.dcMetrics.crossDockRate, 85);
+  assert.equal(simState.dcMetrics.capacityMax, 140);
+  assert.equal(simState.dcMetrics.mechanizedDock, true);
+
+  const fcPreset = applyDcCenterType('INTEGRATED_FC');
+  assert.equal(fcPreset.id, 'INTEGRATED_FC');
+  assert.equal(simState.dcMetrics.agvAutomation, true);
+
+  // Coldchain model enables freshness spoilage on held DC OH
+  applySupplyChainModel('coldchain');
+  assert.equal(simState.dcMetrics.centerType, 'DISTRIBUTION_DC');
+  assert.ok(simState.dcMetrics.spoilageRate > 0);
+  for (let i = 0; i < 4; i += 1) {
+    advanceTurn();
+  }
+  assert.ok(simState.dcMetrics.spoiledAcc > 0);
+  assert.ok(simState.dcMetrics.spoilageCostAcc > 0);
+
+  // Restore traditional default
+  applySupplyChainModel('traditional');
+  assert.equal(simState.dcMetrics.spoilageRate, 0);
 });

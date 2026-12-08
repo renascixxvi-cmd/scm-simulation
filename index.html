@@ -291,6 +291,16 @@
           <!-- 03. Distributor DC Dedicated Lever -->
           <div id="insp-dc-levers" class="slider-group hidden">
             <div class="slider-item">
+              <div class="slider-head"><span>센터 운영 형태 (역할 선택)</span><strong id="insp-dc-type-lbl">보관형 물류센터</strong></div>
+              <div id="insp-dc-type-group" class="dc-type-grid">
+                <button type="button" class="dc-type-btn active" data-dc-type="STORAGE_HUB">물류(보관)</button>
+                <button type="button" class="dc-type-btn" data-dc-type="DISTRIBUTION_DC">유통(DC/TC)</button>
+                <button type="button" class="dc-type-btn" data-dc-type="DELIVERY_CAMP">배송(캠프)</button>
+                <button type="button" class="dc-type-btn" data-dc-type="INTEGRATED_FC">통합(FC)</button>
+              </div>
+              <div id="insp-dc-type-note" class="hint-note">대량 팔레트 보관·버퍼링 중심 (높은 랙 용량 420 EA, 낮은 크로스도킹 15%)</div>
+            </div>
+            <div class="slider-item">
               <div class="slider-head"><span>크로스도킹 비율 (Cross-Dock)</span><strong class="tabular"><span id="insp-val-cd">20</span>%</strong></div>
               <input id="insp-sld-cd" type="range" min="0" max="100" step="10" value="20" />
               <div class="hint-note">비율만큼 AS/RS 보관 생략 후 즉시 출고 (리드타임 단축 · 버퍼 축소)</div>
@@ -681,7 +691,17 @@
           </div>
           <div class="ct-detail-grid">
             <div class="ct-card slider-group">
-              <div class="ct-card-title">03. 물류센터 DC What-If 제어</div>
+              <div class="ct-card-title">03. 물류·유통·배송센터 What-If 제어</div>
+              <div class="slider-item">
+                <div class="slider-head"><span>센터 운영 형태 (역할 전환)</span><strong id="ct-dc-type-lbl">보관형 물류센터</strong></div>
+                <div id="ct-dc-type-group" class="dc-type-grid">
+                  <button type="button" class="dc-type-btn active" data-dc-type="STORAGE_HUB">물류(보관)</button>
+                  <button type="button" class="dc-type-btn" data-dc-type="DISTRIBUTION_DC">유통(DC/TC)</button>
+                  <button type="button" class="dc-type-btn" data-dc-type="DELIVERY_CAMP">배송(캠프)</button>
+                  <button type="button" class="dc-type-btn" data-dc-type="INTEGRATED_FC">통합(FC)</button>
+                </div>
+                <div id="ct-dc-type-note" class="hint-note">클릭 시 해당 센터 유형의 랙·도크·크로스도킹 프리셋과 운영 제약이 즉시 적용됩니다.</div>
+              </div>
               <div class="slider-item">
                 <div class="slider-head"><span>크로스도킹 비율</span><strong class="tabular"><span id="ct-dc-val-cd">20</span>%</strong></div>
                 <input id="ct-dc-sld-cd" type="range" min="0" max="100" step="10" value="20" />
