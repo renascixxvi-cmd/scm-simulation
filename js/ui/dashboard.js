@@ -1,8 +1,8 @@
 // 상단 바, 우측 인스펙터, 전체 요약(CT), 컷어웨이 카드.
 // 지표 숫자의 계산식은 js/engine/kpi.js에 있습니다.
 
-import { NODE_IDS, NODE_META, getNodeDisplayMeta, formatSimClock } from '../config.js';
-import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, isNodeBypassed } from '../engine/simulation.js';
+import { NODE_IDS, NODE_META, DC_CENTER_TYPES, getNodeDisplayMeta, formatSimClock } from '../config.js';
+import { simState, getPipeSum, getNodeOO, getNodeBWE, getDemandObservation, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, isNodeBypassed } from '../engine/simulation.js';
 import { formatFillRate, formatSupplierOtif, formatDcOccupancy, formatBullwhip } from '../engine/kpi.js';
 import { setProcessOpen, refreshOpenProcessMetrics, bottleneckLabel } from '../engine/process.js';
 import { computeTaktAndBalance, computeUtilAndEfficiency, computeSixBigLosses, deriveFactoryKingman } from '../engine/diagnostics.js';
@@ -271,6 +271,15 @@ function renderFocusedInteriorCard() {
       ctrlEl.dataset.builtFor = id;
       ctrlEl.innerHTML = `
               <div class="slider-item">
+                <div class="slider-head"><span>센터 운영 형태</span><strong id="int-dc-type-lbl">${(DC_CENTER_TYPES[dm.centerType] || DC_CENTER_TYPES.STORAGE_HUB).label}</strong></div>
+                <div id="int-dc-type-group" class="dc-type-grid">
+                  <button type="button" class="dc-type-btn ${dm.centerType === 'STORAGE_HUB' ? 'active' : ''}" data-dc-type="STORAGE_HUB">물류(보관)</button>
+                  <button type="button" class="dc-type-btn ${dm.centerType === 'DISTRIBUTION_DC' ? 'active' : ''}" data-dc-type="DISTRIBUTION_DC">유통(DC/TC)</button>
+                  <button type="button" class="dc-type-btn ${dm.centerType === 'DELIVERY_CAMP' ? 'active' : ''}" data-dc-type="DELIVERY_CAMP">배송(캠프)</button>
+                  <button type="button" class="dc-type-btn ${dm.centerType === 'INTEGRATED_FC' ? 'active' : ''}" data-dc-type="INTEGRATED_FC">통합(FC)</button>
+                </div>
+              </div>
+              <div class="slider-item">
                 <div class="slider-head"><span>크로스도킹 비율</span><strong id="int-val-cd">${dm.crossDockRate}%</strong></div>
                 <input id="int-sld-cd" type="range" min="0" max="100" step="10" value="${dm.crossDockRate}" />
               </div>
@@ -294,9 +303,21 @@ function renderFocusedInteriorCard() {
                 </div>
               </div>
             `;
-      ['int-sld-cd', 'int-val-cd', 'int-chk-whops', 'int-whops-wrap', 'int-sld-cap', 'int-val-cap', 'int-sld-bays', 'int-val-bays', 'int-sld-crew', 'int-val-crew'].forEach((k) => {
+      ['int-dc-type-lbl', 'int-dc-type-group', 'int-sld-cd', 'int-val-cd', 'int-chk-whops', 'int-whops-wrap', 'int-sld-cap', 'int-val-cap', 'int-sld-bays', 'int-val-bays', 'int-sld-crew', 'int-val-crew'].forEach((k) => {
         delete uiCache.el[k]; delete uiCache.text[k];
       });
+      const intTypeGrp = getEl('int-dc-type-group');
+      if (intTypeGrp) {
+        intTypeGrp.querySelectorAll('.dc-type-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const preset = applyDcCenterType(btn.dataset.dcType);
+            if (!preset) return;
+            if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+            syncAllUI();
+            showToast(`센터 운영 형태 전환: ${preset.label} (한도 ${simState.dcMetrics.handlingCapa} EA/턴)`);
+          });
+        });
+      }
       getEl('int-sld-cd').addEventListener('input', (e) => {
         simState.dcMetrics.crossDockRate = Number(e.target.value);
         if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
@@ -328,6 +349,14 @@ function renderFocusedInteriorCard() {
         syncAllUI();
       });
     } else {
+      const cPreset = DC_CENTER_TYPES[dm.centerType] || DC_CENTER_TYPES.STORAGE_HUB;
+      setText('int-dc-type-lbl', cPreset.label);
+      const intTypeGrp = getEl('int-dc-type-group');
+      if (intTypeGrp) {
+        intTypeGrp.querySelectorAll('.dc-type-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.dcType === dm.centerType);
+        });
+      }
       syncSlider('int-sld-cd', 'int-val-cd', `${dm.crossDockRate}%`);
       setChecked('int-chk-whops', whOps);
       const wrap = getEl('int-whops-wrap');
@@ -644,6 +673,15 @@ function sync3DInspectorUI(fillRate, supBwe) {
   } else if (sel.id === 'DISTRIBUTOR') {
     const dm = simState.dcMetrics;
     const whOps = Boolean(dm.warehouseOpsOpen);
+    const cPreset = DC_CENTER_TYPES[dm.centerType] || DC_CENTER_TYPES.STORAGE_HUB;
+    setText('insp-dc-type-lbl', cPreset.label);
+    setText('insp-dc-type-note', cPreset.desc);
+    const inspTypeGrp = getEl('insp-dc-type-group');
+    if (inspTypeGrp) {
+      inspTypeGrp.querySelectorAll('.dc-type-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.dcType === dm.centerType);
+      });
+    }
     syncSlider('insp-sld-cd', 'insp-val-cd', dm.crossDockRate);
     setChecked('insp-chk-whops', whOps);
     const wrap = getEl('insp-whops-wrap');
@@ -831,6 +869,15 @@ function syncControlTowerUI(fillRate, supBwe) {
     const dc = simState.nodes.DISTRIBUTOR;
     const dm = simState.dcMetrics;
     const whOps = Boolean(dm.warehouseOpsOpen);
+    const cPreset = DC_CENTER_TYPES[dm.centerType] || DC_CENTER_TYPES.STORAGE_HUB;
+    setText('ct-dc-type-lbl', cPreset.label);
+    setText('ct-dc-type-note', cPreset.desc);
+    const ctTypeGrp = getEl('ct-dc-type-group');
+    if (ctTypeGrp) {
+      ctTypeGrp.querySelectorAll('.dc-type-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.dcType === dm.centerType);
+      });
+    }
     setText('ct-dc-oh', `${dc.oh} EA`);
     setText('ct-dc-cdqty', `${dm.lastCrossDocked} EA`);
     setText('ct-dc-buf', `${dm.effectiveBuffer} EA`);
@@ -850,9 +897,12 @@ function syncControlTowerUI(fillRate, supBwe) {
     syncSlider('ct-dc-sld-ss', 'ct-dc-val-ss', dc.safetyStock);
     syncSlider('ct-dc-sld-batch', 'ct-dc-val-batch', dc.batchSize);
     setChecked('ct-dc-chk-oo', dc.trackOO);
+    const spoilBit = dm.spoilageRate > 0
+      ? ` · 신선폐기 ${dm.lastSpoiled || 0} EA (누적 ${dm.spoiledAcc || 0} EA, $${Math.round(dm.spoilageCostAcc || 0)})`
+      : '';
     setText('ct-dc-pipe', whOps
-      ? `하역 한도 ${dm.handlingCapa} EA (가동률 ${dm.dockUtilPct}%) · 체선료 $${Math.round(dm.demurrageCostAcc || 0)} · 초과보관비 $${Math.round(dm.overflowCostAcc || 0)} · 하역비 $${Math.round(dm.handlingCostAcc || 0)}  |  출고: ${formatPipelineSummary('DC_TO_WH')}`
-      : formatPipelineSummary('DC_TO_WH'));
+      ? `[${cPreset.label}] 하역 한도 ${dm.handlingCapa} EA (가동률 ${dm.dockUtilPct}%) · 체선료 $${Math.round(dm.demurrageCostAcc || 0)} · 초과보관비 $${Math.round(dm.overflowCostAcc || 0)} · 하역비 $${Math.round(dm.handlingCostAcc || 0)}${spoilBit}  |  출고: ${formatPipelineSummary('DC_TO_WH')}`
+      : `[${cPreset.label}]${spoilBit ? spoilBit + '  |  ' : ' '}출고: ${formatPipelineSummary('DC_TO_WH')}`);
 
   } else if (sub === 'WHOLESALER') {
     const wh = simState.nodes.WHOLESALER;

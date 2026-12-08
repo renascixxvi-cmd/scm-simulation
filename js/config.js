@@ -142,7 +142,14 @@ export const INITIAL_DC_METRICS = {
   dockUtilPct: 53,
   handlingCostAcc: 0,
   overflowCostAcc: 0,
-  demurrageCostAcc: 0
+  demurrageCostAcc: 0,
+  // 센터 운영 형태(보관형 물류센터 / 분류형 유통센터 / 라스트마일 배송센터 / 통합 풀필먼트 FC)
+  centerType: 'STORAGE_HUB',
+  // 콜드체인 신선 폐기율 (0이면 폐기 미발생 -> 기존 모델 무회귀)
+  spoilageRate: 0,
+  lastSpoiled: 0,
+  spoiledAcc: 0,
+  spoilageCostAcc: 0
 };
 
 export const INITIAL_WH_METRICS = {
@@ -262,12 +269,71 @@ export const WAREHOUSE_OPS = {
   slottingCostPerTurn: 8,
   demurrageUnitCost: 0.8,
   overflowUnitCost: 1.4,
+  spoilageUnitCost: 3.5,
   limits: {
     capacityMax: { min: 120, max: 600 },
     dockBays: { min: 1, max: 6 },
     handlingCrew: { min: 1, max: 8 }
   }
 };
+
+// 물류센터(보관) · 유통센터(분류/DC·TC) · 배송센터(라스트마일 캠프) · 통합 풀필먼트(FC) 역할 프리셋
+export const DC_CENTER_TYPES = {
+  STORAGE_HUB: {
+    id: 'STORAGE_HUB',
+    label: '보관형 물류센터',
+    short: '물류(보관)',
+    desc: '대량 팔레트 보관·버퍼링 중심 (높은 랙 용량 420 EA, 낮은 크로스도킹 15%, FIFO 보관)',
+    crossDockRate: 15,
+    capacityMax: 420,
+    dockBays: 3,
+    handlingCrew: 3,
+    mechanizedDock: false,
+    storagePolicy: 'fifo',
+    agvAutomation: false
+  },
+  DISTRIBUTION_DC: {
+    id: 'DISTRIBUTION_DC',
+    label: '분류형 유통센터',
+    short: '유통(DC/TC)',
+    desc: '다품종 집하·크로스도킹·신속 분류 중심 (크로스도킹 65%, 도크 5개·작업반 5조, ABC 슬로팅)',
+    crossDockRate: 65,
+    capacityMax: 240,
+    dockBays: 5,
+    handlingCrew: 5,
+    mechanizedDock: false,
+    storagePolicy: 'slotting',
+    agvAutomation: false
+  },
+  DELIVERY_CAMP: {
+    id: 'DELIVERY_CAMP',
+    label: '라스트마일 배송센터',
+    short: '배송(캠프)',
+    desc: '무보관 통과·권역 소분·당일/새벽 출고 특화 (크로스도킹 85%, 소형 랙 140 EA, 자동 하역)',
+    crossDockRate: 85,
+    capacityMax: 140,
+    dockBays: 4,
+    handlingCrew: 6,
+    mechanizedDock: true,
+    storagePolicy: 'slotting',
+    agvAutomation: false
+  },
+  INTEGRATED_FC: {
+    id: 'INTEGRATED_FC',
+    label: '통합 풀필먼트 (FC)',
+    short: '통합(FC)',
+    desc: '보관·피킹·소팅·직배송 통합 자동화 거점 (랙 360 EA, 크로스도킹 45%, 자동하역·슬로팅·AGV)',
+    crossDockRate: 45,
+    capacityMax: 360,
+    dockBays: 5,
+    handlingCrew: 5,
+    mechanizedDock: true,
+    storagePolicy: 'slotting',
+    agvAutomation: true
+  }
+};
+
+export const DC_CENTER_TYPE_IDS = ['STORAGE_HUB', 'DISTRIBUTION_DC', 'DELIVERY_CAMP', 'INTEGRATED_FC'];
 
 export const SIM_CLOCK = {
   turnsPerDay: 8,
@@ -373,29 +439,43 @@ export const SUPPLY_CHAIN_MODELS = {
     id: 'traditional',
     name: '전통 제조·유통 (5단계)',
     shortName: '전통 5단계',
-    description: '1차 공급자 → 공장 → 물류센터(DC) → 도매상 → 소매상 기본 5단계 구조',
+    description: '1차 공급자 → 공장 → 중앙 물류센터(보관형 Hub) → 지역 유통·도매센터 → 소매상 기본 5단계 구조',
     bypassNodes: [],
-    labels: {},
+    labels: {
+      DISTRIBUTOR: { short: '중앙 물류센터', name: '03. 중앙 물류센터 (보관형 Hub)' },
+      WHOLESALER:  { short: '지역 유통·도매', name: '04. 지역 유통·도매센터' }
+    },
     run: { posSharing: false, processOpen: false },
     metrics: {},
     nodes: {}
   },
   d2c: {
     id: 'd2c',
-    name: 'D2C 이커머스 (4단계 직배송)',
-    shortName: 'D2C 4단계',
-    description: '도매상을 제거하고 풀필먼트(FC)에서 온라인 스토어/소비자로 직배송',
+    name: 'D2C 이커머스 (통합 FC 직배송)',
+    shortName: 'D2C 통합FC',
+    description: '보관·피킹·소팅을 메가 풀필먼트(FC)에 통합하고 도매를 생략해 배송 캠프로 직배송',
     bypassNodes: ['WHOLESALER'],
     labels: {
       SUPPLIER:    { short: '원부자재 공급', name: '01. 원부자재 공급사' },
       FACTORY:     { short: '제조 공장',     name: '02. 제조 공장 (OEM)' },
-      DISTRIBUTOR: { short: '풀필먼트 FC',   name: '03. 풀필먼트 센터 (FC)' },
-      WHOLESALER:  { short: '도매 (바이패스)', name: '04. 도매상 (직배송 생략)' },
-      RETAILER:    { short: '온라인 스토어', name: '05. D2C 온라인 스토어' }
+      DISTRIBUTOR: { short: '풀필먼트 FC',   name: '03. 메가 풀필먼트 센터 (통합 FC)' },
+      WHOLESALER:  { short: '도매 (통합생략)', name: '04. 중간 거점 (FC 통합 생략)' },
+      RETAILER:    { short: '배송 캠프·온라인', name: '05. 라스트마일 배송 캠프 (직배송)' }
     },
     run: { posSharing: true, processOpen: false },
     metrics: {
-      dc: { crossDockRate: 55, agvAutomation: true, fcPickCapa: 110 },
+      dc: {
+        centerType: 'INTEGRATED_FC',
+        crossDockRate: 55,
+        capacityMax: 360,
+        dockBays: 5,
+        handlingCrew: 5,
+        warehouseOpsOpen: true,
+        mechanizedDock: true,
+        storagePolicy: 'slotting',
+        agvAutomation: true,
+        fcPickCapa: 110
+      },
       ret: { onlineShare: 90, lostSalesRate: 60 }
     },
     nodes: {
@@ -405,20 +485,29 @@ export const SUPPLY_CHAIN_MODELS = {
   },
   coldchain: {
     id: 'coldchain',
-    name: '신선·콜드체인 (초단기 고회전)',
+    name: '신선·콜드체인 (유통TC + 새벽캠프)',
     shortName: '콜드체인',
-    description: '짧은 리드타임, 높은 냉장 보관/폐기 비용, 결품 시 높은 고객 이탈률',
+    description: '중앙 신선 유통센터(TC·고크로스도킹)와 권역 새벽배송 캠프 분리형 · 장기 체류 시 신선 폐기 발생',
     bypassNodes: [],
     labels: {
       SUPPLIER:    { short: '산지·원물',     name: '01. 산지·원물 농가' },
       FACTORY:     { short: '전처리·가공',   name: '02. 신선 전처리·가공센터' },
-      DISTRIBUTOR: { short: '저온 허브',     name: '03. 콜드체인 저온 허브' },
-      WHOLESALER:  { short: '지역 거점',     name: '04. 지역 냉장 거점' },
+      DISTRIBUTOR: { short: '신선 유통 TC',  name: '03. 중앙 신선 유통센터 (TC)' },
+      WHOLESALER:  { short: '새벽배송 캠프', name: '04. 권역 새벽배송 센터 (캠프)' },
       RETAILER:    { short: '마트·새벽배송', name: '05. 마트·새벽배송 스토어' }
     },
     run: { posSharing: true, processOpen: false },
     metrics: {
-      dc: { crossDockRate: 65 },
+      dc: {
+        centerType: 'DISTRIBUTION_DC',
+        crossDockRate: 70,
+        capacityMax: 200,
+        dockBays: 5,
+        handlingCrew: 5,
+        warehouseOpsOpen: true,
+        storagePolicy: 'slotting',
+        spoilageRate: 0.06
+      },
       ret: { onlineShare: 55, lostSalesRate: 80 }
     },
     nodes: {
@@ -431,20 +520,28 @@ export const SUPPLY_CHAIN_MODELS = {
   },
   b2b_mto: {
     id: 'b2b_mto',
-    name: 'B2B 정밀제조·MTO (반도체/부품)',
+    name: 'B2B 정밀제조·MTO (보관형 버퍼)',
     shortName: 'B2B 제조',
-    description: '긴 리드타임, 큰 MOQ·로트, 5공정 오픈 모드 기본 활성, 높은 납기 지연 페널티',
+    description: '긴 리드타임·5공정 오픈 기본 활성 · 클린룸 보관 물류센터(Buffer) + B2B 키팅 거점 (직납 비교 가능)',
     bypassNodes: [],
     labels: {
       SUPPLIER:    { short: '소재 공급사',   name: '01. 핵심 소재 공급사' },
       FACTORY:     { short: '정밀 공장',     name: '02. 정밀 제조·조립 공장' },
-      DISTRIBUTOR: { short: '출하 허브',     name: '03. 글로벌 출하 허브' },
-      WHOLESALER:  { short: 'B2B 파트너',    name: '04. B2B 총판·파트너' },
+      DISTRIBUTOR: { short: '클린룸 물류센터', name: '03. 클린룸 보관 물류센터 (Buffer)' },
+      WHOLESALER:  { short: 'B2B 키팅·총판', name: '04. B2B 키팅·총판 거점' },
       RETAILER:    { short: 'B2B 고객사',    name: '05. 최종 B2B 고객사' }
     },
     run: { posSharing: false, processOpen: true },
     metrics: {
       sup: { moq: 60 },
+      dc: {
+        centerType: 'STORAGE_HUB',
+        crossDockRate: 10,
+        capacityMax: 420,
+        dockBays: 3,
+        handlingCrew: 3,
+        warehouseOpsOpen: true
+      },
       ret: { onlineShare: 10, lostSalesRate: 5 }
     },
     nodes: {
@@ -457,22 +554,29 @@ export const SUPPLY_CHAIN_MODELS = {
   },
   global_import: {
     id: 'global_import',
-    name: '글로벌 수입·리테일 (무역·통관)',
+    name: '글로벌 수입·리테일 (보세→유통→배송)',
     shortName: '글로벌 수입',
-    description: '긴 해외 운송·통관 리드타임, 대량 발주, 원자재/항만 교란 민감도 높음',
+    description: '해외 조달·보세 검수 후 국내 보세 물류센터(보관) → 권역 유통·배송센터(분배) 3단계 분리 구조',
     bypassNodes: [],
     labels: {
       SUPPLIER:    { short: '해외 벤더',     name: '01. 해외 제조 벤더' },
       FACTORY:     { short: '보세·검수',     name: '02. 보세·통관 검수센터' },
-      DISTRIBUTOR: { short: '중앙 DC',       name: '03. 국내 중앙 물류센터' },
-      WHOLESALER:  { short: '지역 대리점',   name: '04. 지역 총판·대리점' },
+      DISTRIBUTOR: { short: '보세 물류센터', name: '03. 국내 보세·중앙 물류센터' },
+      WHOLESALER:  { short: '권역 유통·배송', name: '04. 권역 유통·배송센터' },
       RETAILER:    { short: '리테일 매장',   name: '05. 국내 리테일 매장' }
     },
     run: { posSharing: false, processOpen: false },
     metrics: {
       raw: { customsLT: 2, dailyCapa: 100 },
       sup: { moq: 50 },
-      dc: { crossDockRate: 15 },
+      dc: {
+        centerType: 'STORAGE_HUB',
+        crossDockRate: 15,
+        capacityMax: 460,
+        dockBays: 3,
+        handlingCrew: 3,
+        warehouseOpsOpen: true
+      },
       ret: { onlineShare: 35, lostSalesRate: 40 }
     },
     nodes: {
@@ -687,8 +791,8 @@ export const INDUSTRY_GUIDE_DATA = {
     nodeRoles: {
       SUPPLIER:    { role: '외부 원자재를 조달해 공장에 공급합니다. 최소주문수량(MOQ)과 대량 할인 조건에 따라 발주 배치가 결정됩니다.', levers: 'MOQ · 계획 LT · 원자재 교란' },
       FACTORY:     { role: '원자재를 완제품으로 제조·조립합니다. 로트 크기(셋업 손실), 설비 OEE, 5공정 오픈 모드 병목이 생산량을 좌우합니다.', levers: '로트 크기 · 특근 · 5공정 오픈 모드' },
-      DISTRIBUTOR: { role: '공장 완제품을 AS/RS 랙에 보관하거나 크로스도킹으로 즉시 분류해 도매상으로 출고합니다.', levers: '크로스도킹 비율 · 안전재고 · 계획 LT' },
-      WHOLESALER:  { role: '대량 입고된 상품을 주기적 검토(Review Period)로 모아 소매상 단위로 소분·배송합니다.', levers: '발주 주기(R) · 안전재고 · 배치 크기' },
+      DISTRIBUTOR: { role: '중앙 물류센터(보관형 Hub). 공장 완제품을 AS/RS 랙에 대량 보관·버퍼링하거나 크로스도킹으로 출고합니다. 센터 운영 형태를 유통·배송·통합 FC로 바꿔 비교할 수 있습니다.', levers: '센터 운영 형태 · 크로스도킹 · 보관·하역 제약' },
+      WHOLESALER:  { role: '지역 유통·도매센터. 대량 입고된 상품을 주기적 검토(Review Period)로 모아 소매상 단위로 소분·배송합니다.', levers: '발주 주기(R) · 안전재고 · 배치 크기' },
       RETAILER:    { role: '최종 소비자 수요를 직접 응대합니다. 품절 시 고객 이탈(Lost Sales)과 이월 주문(Backorder)이 발생합니다.', levers: 'POS 공유 · 결품 이탈률 · 온라인 비중' }
     }
   },
@@ -699,9 +803,9 @@ export const INDUSTRY_GUIDE_DATA = {
     nodeRoles: {
       SUPPLIER:    { role: 'D2C 브랜드 전용 원부자재를 빠르게 납품해 제조 리드타임을 최소화합니다.', levers: 'MOQ · 계획 LT · 안전재고' },
       FACTORY:     { role: '온라인 수요 변동에 맞춰 고속 성형·모듈 조립 후 택배 단위 완제품을 풀필먼트 센터로 직납합니다.', levers: '로트 크기 · 특근 · 5공정 제어' },
-      DISTRIBUTOR: { role: '쿠팡/아마존형 풀필먼트 센터(FC). 랜덤 스토우·AGV Kiva 파드·오토배거·소팅봇으로 주문을 당일 처리해 소비자로 직배송합니다.', levers: 'AGV·소팅봇 자동화 · 크로스도킹 · 안전재고' },
-      WHOLESALER:  { role: 'D2C 직배송 구조에서는 도매 단계가 생략(바이패스)되어 재고·비용·리드타임이 0으로 처리됩니다.', levers: '상단 [도매 생략] 토글로 복원 가능' },
-      RETAILER:    { role: '다크스토어·온라인 스토어 허브. 온라인 비중(90%)이 매우 높고 결품 시 즉시 타사로 이탈할 위험이 큽니다.', levers: 'POS 공유 · 결품 이탈률 · 안전재고' }
+      DISTRIBUTOR: { role: '쿠팡/아마존형 메가 풀필먼트 센터(통합 FC). 보관·피킹·소팅·직배송을 통합하며 도크·보관 제약과 AGV·소팅봇 자동화로 당일 출고율을 높입니다.', levers: '센터 운영 형태 · AGV 자동화 · 도크/보관 제약' },
+      WHOLESALER:  { role: 'D2C 통합 FC 직배송 구조에서는 중간 도매 단계가 생략(바이패스)되어 재고·비용·리드타임이 0으로 처리됩니다.', levers: '상단 [도매 생략] 토글로 복원 가능' },
+      RETAILER:    { role: '라스트마일 배송 캠프 · 온라인 직배송 거점. 온라인 비중(90%)이 매우 높고 결품 시 즉시 타사로 이탈할 위험이 큽니다.', levers: 'POS 공유 · 결품 이탈률 · 안전재고' }
     }
   },
   coldchain: {
@@ -711,8 +815,8 @@ export const INDUSTRY_GUIDE_DATA = {
     nodeRoles: {
       SUPPLIER:    { role: '산지·농가에서 수확한 원물을 저온 예냉해 신선 전처리 센터로 신속히 공급합니다.', levers: '계획 LT · 안전재고 · 원자재 교란' },
       FACTORY:     { role: '원물 세척·광학 선별·소분 가공·온도 검사 후 아이스팩 보냉 포장을 완료합니다.', levers: '5공정 오픈 모드 · 불량률 · 특근' },
-      DISTRIBUTOR: { role: '초저온(-18°C)·냉장(+2°C) 에어커튼 허브. 높은 크로스도킹(65%)으로 보관 시간을 줄이고 즉시 출하합니다.', levers: '크로스도킹 비율 · 안전재고' },
-      WHOLESALER:  { role: '지역 냉장 거점으로서 새벽배송 권역별 물량을 빠르게 소분·적재합니다.', levers: '발주 주기(R) · 안전재고' },
+      DISTRIBUTOR: { role: '중앙 신선 유통센터(TC). 높은 크로스도킹(70%)으로 통과를 극대화하며, 저온 보관 재고가 오래 쌓이면 턴당 신선 폐기 로스(6%)가 발생합니다.', levers: '센터 운영 형태 · 크로스도킹 · 신선 폐기 관리' },
+      WHOLESALER:  { role: '권역 새벽배송 센터(Delivery Camp). 재고 체류를 최소화하며 권역별 새벽배송 물량을 빠르게 소분·적재합니다.', levers: '발주 주기(R) · 안전재고' },
       RETAILER:    { role: '마트 냉장 쇼케이스 및 새벽배송 출고점. 품절 시 소비자가 즉시 이탈(80%)하므로 결품 방지가 최우선입니다.', levers: 'POS 공유 · 결품 이탈률 · 안전재고' }
     }
   },
@@ -723,8 +827,8 @@ export const INDUSTRY_GUIDE_DATA = {
     nodeRoles: {
       SUPPLIER:    { role: '고순도 실리콘 웨이퍼 및 핵심 소재를 공급합니다. 리드타임(3턴)이 길고 MOQ(60)가 커 선제 발주가 필수입니다.', levers: 'MOQ · 계획 LT · 안전재고' },
       FACTORY:     { role: '클린룸 팹(웨이퍼→노광→패키징→프로브→진공실링). 각 공정의 작업자·속도·고장/수리(MTTR)가 전체 출하량을 결정합니다.', levers: '5공정 개별 제어 · 로트 · 특근' },
-      DISTRIBUTOR: { role: '완성 칩·부품을 무진 버퍼에 보관하고 글로벌 계약 로트별로 분류해 출하합니다.', levers: '안전재고 · 계획 LT · 크로스도킹' },
-      WHOLESALER:  { role: 'B2B 총판·파트너사로서 최종 고객사의 계약 일정에 맞춰 키팅(Kitting) 및 납품을 조율합니다.', levers: '발주 주기(R) · 안전재고' },
+      DISTRIBUTOR: { role: '클린룸 보관 물류센터(Buffer Warehouse). 정밀 칩·부품을 로트 단위 안전재고로 보관·품질 홀드한 뒤 출하합니다.', levers: '센터 운영 형태 · 안전재고 · 보관·하역 제약' },
+      WHOLESALER:  { role: 'B2B 키팅·총판 거점. 고객사 계약 일정에 맞춰 키팅(Kitting) 납품하며, 상단 [도매 생략]으로 OEM 직납 구조와 비교할 수 있습니다.', levers: '발주 주기(R) · 도매 생략(OEM 직납 비교)' },
       RETAILER:    { role: '최종 B2B 고객사(완성차·세트사). 주문 취소(5%)보다 납기 지연 페널티가 훨씬 크게 작용합니다.', levers: '안전재고 · POS 공유(수요 예측 공유)' }
     }
   },
@@ -735,8 +839,8 @@ export const INDUSTRY_GUIDE_DATA = {
     nodeRoles: {
       SUPPLIER:    { role: '해외 제조 벤더. 해상 운송 리드타임(4턴)이 길고 대량 컨테이너 단위(MOQ 50)로 선적합니다.', levers: '통관 LT · 긴급 특송 · MOQ' },
       FACTORY:     { role: '국내 보세·통관 검수센터. 컨테이너 하역 → X-Ray 통관 → 국문 라벨링 → 세관 검수 후 국내 반출합니다.', levers: '5공정 오픈 모드 · 로트 크기' },
-      DISTRIBUTOR: { role: '국내 중앙 보세 물류센터. 대량 수입 물량을 보관한 뒤 전국 권역 대리점으로 분배합니다.', levers: '안전재고 · 크로스도킹 · 계획 LT' },
-      WHOLESALER:  { role: '지역 총판·대리점. 지역별 매장 수요를 취합해 소분 배송합니다.', levers: '발주 주기(R) · 안전재고' },
+      DISTRIBUTOR: { role: '국내 보세·중앙 물류센터(보관형). 대량 수입 물량을 460 EA 랙에 보관한 뒤 전국 권역 유통센터로 분배합니다.', levers: '센터 운영 형태 · 보관·하역 제약 · 안전재고' },
+      WHOLESALER:  { role: '권역 유통·배송센터. 지역별 매장 수요를 취합해 소분·라스트마일 배송합니다.', levers: '발주 주기(R) · 안전재고' },
       RETAILER:    { role: '국내 리테일 플래그십 매장 및 온라인 스토어. 긴 조달 리드타임 때문에 수요 급증 시 빠른 대응이 어렵습니다.', levers: '안전재고 · POS 공유 · 결품 이탈률' }
     }
   }

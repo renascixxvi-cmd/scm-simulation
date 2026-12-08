@@ -33,7 +33,14 @@ import { mulberry32, deriveProcessSeed } from './rng.js';
 import { computeOrderUpTo, roundUpToMoq, splitRetailShortage } from './policies.js';
 import { updateFactoryOee, lostSalesCost, addInventoryCosts, getNodeBullwhip } from './kpi.js';
 import { refreshOpenProcessMetrics, resetProcessRuntime, runOpenFactoryLine, emergencyRepairStage } from './process.js';
-import { refreshWarehouseMetrics, resetWarehouseRuntime, processInboundUnloading, evaluateStorageAndDockCosts } from './warehouse.js';
+import {
+  refreshWarehouseMetrics,
+  resetWarehouseRuntime,
+  processInboundUnloading,
+  evaluateStorageAndDockCosts,
+  applyDcCenterTypePreset,
+  applyColdchainSpoilage
+} from './warehouse.js';
 
 function emptyNodeMap(makeValue) {
   const map = {};
@@ -211,6 +218,18 @@ export function setWholesalerBypass(enabled) {
     }
   }
   return next;
+}
+
+export function applyDcCenterType(centerTypeId) {
+  const preset = applyDcCenterTypePreset(simState.dcMetrics, centerTypeId, { enableOps: true });
+  if (!preset) return null;
+  if (simState.nodes && simState.nodes.DISTRIBUTOR) {
+    const cdPct = simState.dcMetrics.crossDockRate / 100;
+    const dcBufMult = Math.max(DC.bufferFloor, 1 - cdPct * DC.bufferCrossDockWeight);
+    simState.dcMetrics.effectiveBuffer = Math.round(simState.nodes.DISTRIBUTOR.safetyStock * dcBufMult);
+  }
+  simState.dcMetrics.fcPickCapa = simState.dcMetrics.agvAutomation ? 110 : 65;
+  return preset;
 }
 
 export function applySupplyChainModel(modelId) {
@@ -515,6 +534,15 @@ export function advanceTurn() {
     dc.costAcc += unload.demurrageCost + extraWhCost;
   } else {
     simState.dcMetrics.lastOverflow = 0;
+  }
+  if (simState.dcMetrics.spoilageRate > 0) {
+    const spoil = applyColdchainSpoilage(simState.dcMetrics, dc.oh);
+    if (spoil.spoiled > 0) {
+      dc.oh = Math.max(0, dc.oh - spoil.spoiled);
+      dc.costAcc += spoil.cost;
+    }
+  } else {
+    simState.dcMetrics.lastSpoiled = 0;
   }
   if (isD2cFc) {
     simState.dcMetrics.sameDayOrders += whOrder;

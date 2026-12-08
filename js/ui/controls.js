@@ -1,7 +1,7 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
 import { getSupplyChainModel } from '../config.js';
-import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -330,6 +330,22 @@ export function bindEvents(commitTurn) {
     if (sceneRef.current) sceneRef.current.syncTurnState(simState);
     syncAllUI();
   };
+  const bindDcTypeGroup = (groupId) => {
+    const grp = getEl(groupId);
+    if (!grp) return;
+    grp.querySelectorAll('.dc-type-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = applyDcCenterType(btn.dataset.dcType);
+        if (!preset) return;
+        playToggle(true);
+        if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+        syncAllUI();
+        showToast(`센터 운영 형태 전환: ${preset.label} (랙 ${simState.dcMetrics.capacityMax} EA · 한도 ${simState.dcMetrics.handlingCapa} EA/턴)`);
+      });
+    });
+  };
+  bindDcTypeGroup('insp-dc-type-group');
+  bindDcTypeGroup('ct-dc-type-group');
   getEl('insp-chk-whops').addEventListener('change', (e) => {
     simState.dcMetrics.warehouseOpsOpen = e.target.checked;
     playToggle(e.target.checked);
