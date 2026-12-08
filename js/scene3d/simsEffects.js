@@ -27,15 +27,16 @@ const DAY_SKY_HEX = {
 
 function sampleClockKeyframes(hourFloat, daySkyHex) {
   const frames = [
-    { h: 0.0,  sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 },
-    { h: 5.5,  sky: 0x1e293b,   sun: 0x93c5fd, dirInt: 0.40, hemiInt: 0.38, night: 0.85 },
-    { h: 6.75, sky: 0xfde68a,   sun: 0xfdba74, dirInt: 0.78, hemiInt: 0.66, night: 0.25 },
-    { h: 9.0,  sky: 0xe0f2fe,   sun: 0xfffbeb, dirInt: 0.98, hemiInt: 0.82, night: 0.0 },
-    { h: 13.0, sky: daySkyHex,  sun: 0xfffbeb, dirInt: 1.05, hemiInt: 0.88, night: 0.0 },
-    { h: 17.5, sky: 0xfdba74,   sun: 0xfb923c, dirInt: 0.82, hemiInt: 0.62, night: 0.25 },
-    { h: 19.5, sky: 0x334155,   sun: 0x818cf8, dirInt: 0.42, hemiInt: 0.40, night: 0.80 },
-    { h: 21.5, sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 },
-    { h: 24.0, sky: 0x0f172a,   sun: 0x93c5fd, dirInt: 0.30, hemiInt: 0.32, night: 1.0 }
+    { h: 0.0,  sky: 0x091021, sun: 0x93c5fd, hemiSky: 0x1e293b, hemiGnd: 0x0f172a, dirInt: 0.28, hemiInt: 0.30, exp: 0.88, night: 1.0 },
+    { h: 5.0,  sky: 0x172554, sun: 0x93c5fd, hemiSky: 0x334155, hemiGnd: 0x1e1b4b, dirInt: 0.34, hemiInt: 0.36, exp: 0.90, night: 0.85 },
+    { h: 6.25, sky: 0xfecdd3, sun: 0xfb923c, hemiSky: 0xfde68a, hemiGnd: 0x7c2d12, dirInt: 0.72, hemiInt: 0.62, exp: 0.98, night: 0.30 },
+    { h: 7.5,  sky: 0xdbeafe, sun: 0xfef3c7, hemiSky: 0xe0f2fe, hemiGnd: 0x64748b, dirInt: 0.92, hemiInt: 0.78, exp: 1.04, night: 0.05 },
+    { h: 12.5, sky: daySkyHex, sun: 0xfffbeb, hemiSky: 0xffffff, hemiGnd: 0x94a3b8, dirInt: 1.08, hemiInt: 0.88, exp: 1.07, night: 0.0 },
+    { h: 16.75, sky: 0xfed7aa, sun: 0xfb923c, hemiSky: 0xfdba74, hemiGnd: 0x78350f, dirInt: 0.86, hemiInt: 0.68, exp: 1.01, night: 0.18 },
+    { h: 18.25, sky: 0xfb7185, sun: 0xf97316, hemiSky: 0xfda4af, hemiGnd: 0x4c1d95, dirInt: 0.56, hemiInt: 0.48, exp: 0.94, night: 0.52 },
+    { h: 19.75, sky: 0x1e1b4b, sun: 0x818cf8, hemiSky: 0x312e81, hemiGnd: 0x0f172a, dirInt: 0.36, hemiInt: 0.36, exp: 0.90, night: 0.85 },
+    { h: 21.5, sky: 0x091021, sun: 0x93c5fd, hemiSky: 0x1e293b, hemiGnd: 0x0f172a, dirInt: 0.28, hemiInt: 0.30, exp: 0.88, night: 1.0 },
+    { h: 24.0, sky: 0x091021, sun: 0x93c5fd, hemiSky: 0x1e293b, hemiGnd: 0x0f172a, dirInt: 0.28, hemiInt: 0.30, exp: 0.88, night: 1.0 }
   ];
 
   const h = Math.max(0, Math.min(24, hourFloat));
@@ -51,12 +52,13 @@ function sampleClockKeyframes(hourFloat, daySkyHex) {
         t,
         dirInt: a.dirInt + (b.dirInt - a.dirInt) * t,
         hemiInt: a.hemiInt + (b.hemiInt - a.hemiInt) * t,
+        exp: a.exp + (b.exp - a.exp) * t,
         night: a.night + (b.night - a.night) * t
       };
     }
   }
   const last = frames[frames.length - 1];
-  return { a: last, b: last, t: 0, dirInt: last.dirInt, hemiInt: last.hemiInt, night: last.night };
+  return { a: last, b: last, t: 0, dirInt: last.dirInt, hemiInt: last.hemiInt, exp: last.exp, night: last.night };
 }
 
 export const simsEffectMethods = {
@@ -72,7 +74,58 @@ export const simsEffectMethods = {
     this._skyB = new THREE.Color();
     this._sunA = new THREE.Color();
     this._sunB = new THREE.Color();
+    this._hemiSkyA = new THREE.Color();
+    this._hemiSkyB = new THREE.Color();
+    this._hemiGndA = new THREE.Color();
+    this._hemiGndB = new THREE.Color();
     this._stormColor = new THREE.Color();
+
+    // Sun Orb + Glow Halo (visible during daytime / sunrise / sunset)
+    this.sunOrb = new THREE.Group();
+    this.sunCoreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const sunCore = new THREE.Mesh(new THREE.SphereGeometry(2.2, 20, 16), this.sunCoreMat);
+    const sunHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(4.0, 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.28, depthWrite: false })
+    );
+    this.sunOrb.add(sunCore, sunHalo);
+    this.sunOrb.visible = false;
+    this.scene.add(this.sunOrb);
+
+    // Moon Orb + Pale Halo (visible during night)
+    this.moonOrb = new THREE.Group();
+    const moonCore = new THREE.Mesh(
+      new THREE.SphereGeometry(1.7, 18, 14),
+      new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+    );
+    const moonHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(3.1, 18, 14),
+      new THREE.MeshBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.22, depthWrite: false })
+    );
+    this.moonOrb.add(moonCore, moonHalo);
+    this.moonOrb.visible = false;
+    this.scene.add(this.moonOrb);
+
+    // Starfield Dome (twinkling stars at night)
+    const starCount = 220;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      starPos[i * 3] = (Math.random() - 0.5) * 150;
+      starPos[i * 3 + 1] = 26 + Math.random() * 32;
+      starPos[i * 3 + 2] = -65 + Math.random() * 90;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starFieldMat = new THREE.PointsMaterial({
+      color: 0xe0f2fe,
+      size: 0.42,
+      transparent: true,
+      opacity: 0.0,
+      depthWrite: false
+    });
+    this.starField = new THREE.Points(starGeo, this.starFieldMat);
+    this.starField.visible = false;
+    this.scene.add(this.starField);
 
     // 1. Storm Rain Particle System (active when simState.disruption is ON)
     const rainCount = 340;
@@ -291,10 +344,19 @@ export const simsEffectMethods = {
       this.dirLight.position.set(28, 48, 26);
       this.dirLight.color.setHex(0xfffbeb);
       this.dirLight.intensity = 1.02;
+      this.hemiLight.color.setHex(0xffffff);
+      this.hemiLight.groundColor.setHex(0x94a3b8);
       this.hemiLight.intensity = 0.85;
+      if (this.renderer) this.renderer.toneMappingExposure = 1.06;
+      if (this.sunOrb) this.sunOrb.visible = false;
+      if (this.moonOrb) this.moonOrb.visible = false;
+      if (this.starField) this.starField.visible = false;
+      if (this.gridMat) this.gridMat.opacity = 0.72;
       this.nightLampPools.forEach((p) => { p.visible = false; });
       if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = 0.0;
       this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = 0.35; });
+      this.onlineHubWindows.forEach((wm) => { wm.emissiveIntensity = 0.35; });
+      if (this.onlineHubLight) this.onlineHubLight.intensity = 0.0;
       this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = 0.3; });
       this.truckBeamMats.forEach((bm) => { bm.opacity = 0.0; });
       if (typeof this.applyModelTheme3D === 'function' && state) {
@@ -360,32 +422,88 @@ export const simsEffectMethods = {
       this._sunA.lerp(this._sunB, sample.t);
       this.dirLight.color.copy(this._sunA);
       this.dirLight.intensity = sample.dirInt * (isDisrupted ? 0.72 : 1.0);
-      this.hemiLight.intensity = sample.hemiInt * (isDisrupted ? 0.78 : 1.0);
 
-      // Sun arc across sky during daytime (06:00 ~ 19:00), moonlight angle at night
-      if (clock.hourFloat >= 6 && clock.hourFloat <= 19) {
-        const sunArc = (clock.hourFloat - 6) / 13;
+      this._hemiSkyA.setHex(sample.a.hemiSky);
+      this._hemiSkyB.setHex(sample.b.hemiSky);
+      this._hemiSkyA.lerp(this._hemiSkyB, sample.t);
+      this.hemiLight.color.copy(this._hemiSkyA);
+
+      this._hemiGndA.setHex(sample.a.hemiGnd);
+      this._hemiGndB.setHex(sample.b.hemiGnd);
+      this._hemiGndA.lerp(this._hemiGndB, sample.t);
+      this.hemiLight.groundColor.copy(this._hemiGndA);
+      this.hemiLight.intensity = sample.hemiInt * (isDisrupted ? 0.78 : 1.0);
+      if (this.renderer) this.renderer.toneMappingExposure = sample.exp;
+
+      // Sun & Moon sky arcs
+      const hf = clock.hourFloat;
+      const isDaySky = hf >= 5.5 && hf <= 19.0;
+      if (isDaySky) {
+        const sunArc = (hf - 5.5) / 13.5;
         const angle = sunArc * Math.PI;
         this.dirLight.position.set(
           Math.cos(angle) * 44,
           Math.max(10, Math.sin(angle) * 52),
           24
         );
+        if (this.sunOrb) {
+          this.sunOrb.visible = !isFocused;
+          this.sunOrb.position.set(Math.cos(angle) * 46, 6 + Math.sin(angle) * 34, -28);
+          if (this.sunCoreMat) this.sunCoreMat.color.copy(this._sunA);
+        }
+        if (this.moonOrb) this.moonOrb.visible = false;
       } else {
-        this.dirLight.position.set(-24, 38, -18);
+        const moonHour = hf < 5.5 ? (hf + 24) : hf;
+        const moonArc = Math.max(0, Math.min(1, (moonHour - 19.0) / 10.5));
+        const mAngle = moonArc * Math.PI;
+        this.dirLight.position.set(Math.cos(mAngle) * 38, 18 + Math.sin(mAngle) * 26, -18);
+        if (this.sunOrb) this.sunOrb.visible = false;
+        if (this.moonOrb) {
+          this.moonOrb.visible = !isFocused;
+          this.moonOrb.position.set(Math.cos(mAngle) * 44, 8 + Math.sin(mAngle) * 30, -26);
+        }
       }
 
       const nf = sample.night;
-      const lampsOn = nf >= 0.45;
+      if (this.starField) {
+        const showStars = !isFocused && nf > 0.35;
+        this.starField.visible = showStars;
+        if (showStars && this.starFieldMat) {
+          const baseOp = Math.min(0.85, (nf - 0.35) * 1.3);
+          this.starFieldMat.opacity = baseOp * (0.85 + 0.15 * Math.sin(timeSec * 1.8));
+        }
+      }
+      if (this.gridMat) this.gridMat.opacity = 0.72 - nf * 0.46;
+
+      const lampsOn = nf >= 0.38;
       this.nightLampPools.forEach((p) => { p.visible = lampsOn; });
-      if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = nf * 0.85;
-      if (this.streetLampMat) this.streetLampMat.emissiveIntensity = 0.4 + nf * 2.2;
-      this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = 0.35 + nf * 1.6; });
-      this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = 0.3 + nf * 2.4; });
-      this.truckBeamMats.forEach((bm) => { bm.opacity = nf * 0.26; });
-    } else if (!state.nightMode && isDisrupted) {
-      this.scene.background.setHex(0xcbd5e1);
-      this.scene.fog.color.setHex(0xcbd5e1);
+      if (this.mats && this.mats.lampGlow) this.mats.lampGlow.opacity = nf * 0.88;
+      if (this.streetLampMat) this.streetLampMat.emissiveIntensity = 0.35 + nf * 2.4;
+      this.nightWarmMats.forEach((wm) => { wm.emissiveIntensity = 0.35 + nf * 1.7; });
+      this.onlineHubWindows.forEach((wm) => { wm.emissiveIntensity = 0.35 + nf * 1.5; });
+      if (this.onlineHubLight) this.onlineHubLight.intensity = nf * 1.15;
+      this.truckHeadlightMats.forEach((hm) => { hm.emissiveIntensity = 0.3 + nf * 2.5; });
+      this.truckBeamMats.forEach((bm) => { bm.opacity = nf * 0.28; });
+    } else if (state.nightMode) {
+      if (this.sunOrb) this.sunOrb.visible = false;
+      if (this.moonOrb) {
+        this.moonOrb.visible = !isFocused;
+        this.moonOrb.position.set(-22, 32, -26);
+      }
+      if (this.starField) {
+        this.starField.visible = !isFocused;
+        if (this.starFieldMat) {
+          this.starFieldMat.opacity = 0.78 * (0.85 + 0.15 * Math.sin(timeSec * 1.8));
+        }
+      }
+    } else {
+      if (this.sunOrb) this.sunOrb.visible = false;
+      if (this.moonOrb) this.moonOrb.visible = false;
+      if (this.starField) this.starField.visible = false;
+      if (isDisrupted) {
+        this.scene.background.setHex(0xcbd5e1);
+        this.scene.fog.color.setHex(0xcbd5e1);
+      }
     }
 
     // 3. Living Patrol Workers walking aprons
