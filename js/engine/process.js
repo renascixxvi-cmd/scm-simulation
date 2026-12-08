@@ -321,3 +321,14 @@ export function setProcessOpen(fm, open) {
   fm.turnGrossCapa = 0;
   updateFactoryOee(fm);
 }
+
+export function emergencyRepairStage(fm, stageId) {
+  if (!fm || !fm.processOpen) return 0;
+  ensureProcessStages(fm);
+  const stage = fm.stages.find((s) => s.id === stageId);
+  if (!stage || (!stage.downThisTurn && !(stage.downRemaining > 0))) return 0;
+  stage.downRemaining = 0;
+  stage.downThisTurn = false;
+  refreshOpenProcessMetrics(fm);
+  return PROCESS_OPEN.emergencyRepairCost;
+}

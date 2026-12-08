@@ -34,6 +34,7 @@ export const DEMAND_RANDOM = {
 
 export const DEFAULT_RUN = {
   turn: 0,
+  turnProgress: 0,
   running: false,
   speed: 1,
   mode: 'OBSERVE',
@@ -45,6 +46,7 @@ export const DEFAULT_RUN = {
   demandDist: DEMAND_RANDOM.dist,
   posSharing: false,
   disruption: false,
+  autoTimeCycle: false,
   nightMode: false,
   mainTab: '3D',
   ctSubTab: 'OVERVIEW',
@@ -123,7 +125,22 @@ export const INITIAL_DC_METRICS = {
   fcPickCapa: 110,
   sameDayOrders: 0,
   sameDayFulfilled: 0,
-  fcAutoCostAcc: 0
+  fcAutoCostAcc: 0,
+  // 보관·하역 운영 제약 모드 (기본 OFF -> 기존 회귀 결과 100% 동일)
+  warehouseOpsOpen: false,
+  storagePolicy: 'fifo',
+  dockBays: 3,
+  handlingCrew: 3,
+  mechanizedDock: false,
+  handlingCapa: 75,
+  inboundDockQueue: 0,
+  lastUnloaded: 40,
+  lastOverflow: 0,
+  outboundDockBlocked: 0,
+  dockUtilPct: 53,
+  handlingCostAcc: 0,
+  overflowCostAcc: 0,
+  demurrageCostAcc: 0
 };
 
 export const INITIAL_WH_METRICS = {
@@ -205,6 +222,7 @@ export const PROCESS_OPEN = {
   turnMinutes: 60,
   workerCostPerTurn: 4,
   repairCostPerTurn: 25,
+  emergencyRepairCost: 40,
   limits: {
     processTime: { min: 1, max: 20 },
     speed: { min: 0.5, max: 2 },
@@ -229,6 +247,69 @@ export const DC = {
   // 리셋 직후 버퍼식에만 씁니다. 턴 중 버퍼는 bufferFloor / bufferCrossDockWeight 식입니다.
   initBufferDivisor: 160
 };
+
+export const WAREHOUSE_OPS = {
+  capaPerDockBay: 30,
+  capaPerCrew: 25,
+  mechanizedMult: 1.35,
+  slottingMult: 1.2,
+  crewCostPerTurn: 5,
+  mechanizedCostPerTurn: 14,
+  slottingCostPerTurn: 8,
+  demurrageUnitCost: 0.8,
+  overflowUnitCost: 1.4,
+  limits: {
+    capacityMax: { min: 120, max: 600 },
+    dockBays: { min: 1, max: 6 },
+    handlingCrew: { min: 1, max: 8 }
+  }
+};
+
+export const SIM_CLOCK = {
+  turnsPerDay: 8,
+  startHour: 6
+};
+
+export function formatSimClock(turn, turnProgress = 0) {
+  const safeTurn = Math.max(0, Number(turn) || 0);
+  const safeProg = Math.max(0, Math.min(1, Number(turnProgress) || 0));
+  const clockTurn = safeTurn + safeProg;
+  const totalHours = SIM_CLOCK.startHour + clockTurn * (24 / SIM_CLOCK.turnsPerDay);
+  const day = Math.floor(totalHours / 24) + 1;
+  const hourFloat = totalHours % 24;
+  const hour = Math.floor(hourFloat);
+  const minute = Math.floor((hourFloat - hour) * 60);
+
+  let phaseKey = 'night';
+  let phaseIcon = '🌙';
+  let phaseLabel = '밤';
+  if (hourFloat >= 5 && hourFloat < 7) {
+    phaseKey = 'dawn';
+    phaseIcon = '🌅';
+    phaseLabel = '아침';
+  } else if (hourFloat >= 7 && hourFloat < 16) {
+    phaseKey = 'day';
+    phaseIcon = '☀️';
+    phaseLabel = '낮';
+  } else if (hourFloat >= 16 && hourFloat < 19) {
+    phaseKey = 'sunset';
+    phaseIcon = '🌇';
+    phaseLabel = '노을';
+  }
+
+  const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return {
+    day,
+    hour,
+    minute,
+    hourFloat,
+    phaseKey,
+    phaseIcon,
+    phaseLabel,
+    hhmm,
+    text: `Day ${day} · ${phaseIcon} ${hhmm} ${phaseLabel}`
+  };
+}
 
 export const WH_ACTIVITY = {
   busyArrivalQty: 55,

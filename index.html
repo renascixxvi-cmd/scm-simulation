@@ -23,7 +23,12 @@
     </div>
 
     <div class="header-center">
-      <span id="hdr-turn" class="turn-pill tabular">TURN 0</span>
+      <span id="hdr-turn" class="turn-pill tabular">
+        <span class="turn-live-dot"></span>
+        <span id="hdr-turn-text">TURN 0</span>
+        <span id="hdr-turn-bar" class="turn-progress-bar"></span>
+      </span>
+      <span id="hdr-clock" class="clock-pill tabular hidden">Day 1 · 🌅 06:00 아침</span>
       <button id="btn-play" class="btn btn-primary">재생</button>
       <button id="btn-step" class="btn">다음 턴</button>
       <button id="btn-reset" class="btn">초기화</button>
@@ -107,6 +112,17 @@
 
         <div class="stage-toolbar">
           <div class="hud-chip tabular">
+            <span class="hud-turn-wrap">
+              <span id="hud-live-dot" class="turn-live-dot"></span>
+              <strong id="hud-turn">TURN 0</strong>
+              <span id="hud-mode-badge" class="hud-mode-badge">관측</span>
+              <span id="hud-turn-bar" class="turn-progress-bar"></span>
+            </span>
+            <span id="hud-clock" class="hud-clock-wrap hidden">
+              <span class="fac-sep">|</span>
+              <span id="hud-clock-text">Day 1 · 🌅 06:00 아침</span>
+            </span>
+            <span class="fac-sep">|</span>
             <span>총 SCM 비용 <strong id="hud-cost">$0</strong></span>
             <span class="fac-sep">|</span>
             <span>소매 충족률 <strong id="hud-fill">100.0%</strong></span>
@@ -273,6 +289,36 @@
               <div class="slider-head"><span>크로스도킹 비율 (Cross-Dock)</span><strong class="tabular"><span id="insp-val-cd">20</span>%</strong></div>
               <input id="insp-sld-cd" type="range" min="0" max="100" step="10" value="20" />
               <div class="hint-note">비율만큼 AS/RS 보관 생략 후 즉시 출고 (리드타임 단축 · 버퍼 축소)</div>
+            </div>
+            <label class="toggle-wrap toggle-row">
+              <span>보관·하역 운영 제약 모드</span>
+              <input id="insp-chk-whops" type="checkbox" />
+              <span class="switch"></span>
+            </label>
+            <div id="insp-whops-note" class="hint-note">끄면 도크 하역·보관 용량이 무제한입니다. 켜면 도크 한도 초과 시 체선료·초과보관비가 발생합니다.</div>
+            <div id="insp-whops-wrap" class="slider-group hidden">
+              <div class="slider-item">
+                <div class="slider-head"><span>랙 보관 용량 (Capacity)</span><strong class="tabular"><span id="insp-val-cap">320</span> EA</strong></div>
+                <input id="insp-sld-cap" type="range" min="120" max="600" step="20" value="320" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-head"><span>하역 도크 베이 수</span><strong class="tabular"><span id="insp-val-bays">3</span> 개</strong></div>
+                <input id="insp-sld-bays" type="range" min="1" max="6" step="1" value="3" />
+              </div>
+              <div class="slider-item">
+                <div class="slider-head"><span>하역 작업반 (Crew)</span><strong class="tabular"><span id="insp-val-crew">3</span> 조</strong></div>
+                <input id="insp-sld-crew" type="range" min="1" max="8" step="1" value="3" />
+              </div>
+              <label class="toggle-wrap toggle-row">
+                <span>자동 하역 설비 (+35%, $14/턴)</span>
+                <input id="insp-chk-mech" type="checkbox" />
+                <span class="switch"></span>
+              </label>
+              <label class="toggle-wrap toggle-row">
+                <span>ABC 슬로팅 보관 (+20%, $8/턴)</span>
+                <input id="insp-chk-slot" type="checkbox" />
+                <span class="switch"></span>
+              </label>
             </div>
           </div>
 
@@ -591,6 +637,7 @@
             <div class="ct-card"><div class="ct-card-sub">크로스도킹 직출고</div><div id="ct-dc-cdqty" class="ct-kpi-val">0 EA</div></div>
             <div class="ct-card"><div class="ct-card-sub">유효 안전재고 버퍼</div><div id="ct-dc-buf" class="ct-kpi-val">0 EA</div></div>
             <div class="ct-card"><div class="ct-card-sub">AS/RS 공간 점유율</div><div id="ct-dc-occ" class="ct-kpi-val">0%</div></div>
+            <div class="ct-card"><div class="ct-card-sub">도크 하역 한도 · 대기</div><div id="ct-dc-dock" class="ct-kpi-val ct-kpi-val-sm">무제한</div></div>
             <div class="ct-card"><div class="ct-card-sub">누적 물류 비용</div><div id="ct-dc-cost" class="ct-kpi-val">$0</div></div>
           </div>
           <div class="ct-detail-grid">
@@ -599,6 +646,35 @@
               <div class="slider-item">
                 <div class="slider-head"><span>크로스도킹 비율</span><strong class="tabular"><span id="ct-dc-val-cd">20</span>%</strong></div>
                 <input id="ct-dc-sld-cd" type="range" min="0" max="100" step="10" value="20" />
+              </div>
+              <label class="toggle-wrap toggle-row">
+                <span>보관·하역 운영 제약 모드</span>
+                <input id="ct-dc-chk-whops" type="checkbox" />
+                <span class="switch"></span>
+              </label>
+              <div id="ct-dc-whops-wrap" class="slider-group hidden">
+                <div class="slider-item">
+                  <div class="slider-head"><span>랙 보관 용량 (Capacity)</span><strong class="tabular"><span id="ct-dc-val-cap">320</span> EA</strong></div>
+                  <input id="ct-dc-sld-cap" type="range" min="120" max="600" step="20" value="320" />
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><span>하역 도크 베이 수</span><strong class="tabular"><span id="ct-dc-val-bays">3</span> 개</strong></div>
+                  <input id="ct-dc-sld-bays" type="range" min="1" max="6" step="1" value="3" />
+                </div>
+                <div class="slider-item">
+                  <div class="slider-head"><span>하역 작업반 (Crew)</span><strong class="tabular"><span id="ct-dc-val-crew">3</span> 조</strong></div>
+                  <input id="ct-dc-sld-crew" type="range" min="1" max="8" step="1" value="3" />
+                </div>
+                <label class="toggle-wrap toggle-row">
+                  <span>자동 하역 설비 (+35%, $14/턴)</span>
+                  <input id="ct-dc-chk-mech" type="checkbox" />
+                  <span class="switch"></span>
+                </label>
+                <label class="toggle-wrap toggle-row">
+                  <span>ABC 슬로팅 보관 (+20%, $8/턴)</span>
+                  <input id="ct-dc-chk-slot" type="checkbox" />
+                  <span class="switch"></span>
+                </label>
               </div>
               <div class="slider-item">
                 <div class="slider-head"><span>계획 리드타임 (LT)</span><strong class="tabular"><span id="ct-dc-val-lt">2</span> 턴</strong></div>

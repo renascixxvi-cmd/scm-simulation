@@ -29,9 +29,22 @@ import {
   advanceTurn,
   applySupplyChainModel,
   isNodeBypassed,
-  setWholesalerBypass
+  setWholesalerBypass,
+  repairFactoryStage
 } from '../js/engine/simulation.js';
-import { NODE_IDS, DEMAND, LOST_SALES_UNIT_COST, getNodeDisplayMeta } from '../js/config.js';
+import {
+  NODE_IDS,
+  DEMAND,
+  LOST_SALES_UNIT_COST,
+  PROCESS_OPEN,
+  getNodeDisplayMeta,
+  formatSimClock
+} from '../js/config.js';
+import {
+  processInboundUnloading,
+  evaluateStorageAndDockCosts,
+  refreshWarehouseMetrics
+} from '../js/engine/warehouse.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
 
 test('rng: mulberry32 is deterministic for the same seed and deriveProcessSeed is non-zero', () => {
@@ -238,4 +251,97 @@ test('models: D2C model bypasses WHOLESALER with zero cost/OH and B2B enables pr
   setWholesalerBypass(false);
   assert.equal(isNodeBypassed('WHOLESALER'), false);
   assert.ok(simState.nodes.WHOLESALER.oh > 0);
+});
+
+test('clock: formatSimClock maps turns and turnProgress accurately across days and phases', () => {
+  const c0 = formatSimClock(0, 0);
+  assert.equal(c0.day, 1);
+  assert.equal(c0.hhmm, '06:00');
+  assert.equal(c0.phaseKey, 'dawn');
+
+  const c2 = formatSimClock(2, 0);
+  assert.equal(c2.day, 1);
+  assert.equal(c2.hhmm, '12:00');
+  assert.equal(c2.phaseKey, 'day');
+
+  const c4 = formatSimClock(4, 0);
+  assert.equal(c4.day, 1);
+  assert.equal(c4.hhmm, '18:00');
+  assert.equal(c4.phaseKey, 'sunset');
+
+  const c6 = formatSimClock(6, 0);
+  assert.equal(c6.day, 2);
+  assert.equal(c6.hhmm, '00:00');
+  assert.equal(c6.phaseKey, 'night');
+
+  const cHalf = formatSimClock(0, 0.5);
+  assert.equal(cHalf.hhmm, '07:30');
+  assert.equal(cHalf.phaseKey, 'day');
+});
+
+test('process: repairFactoryStage clears breakdown and charges emergency repair cost', () => {
+  applySupplyChainModel('traditional');
+  simState.facMetrics.processOpen = true;
+  initSim(false);
+  const stage = simState.facMetrics.stages.find((s) => s.id === 'ASSEMBLY');
+  stage.downThisTurn = true;
+  stage.downRemaining = 2;
+
+  const prevCost = simState.totalCost;
+  const cost = repairFactoryStage('ASSEMBLY');
+  assert.equal(cost, PROCESS_OPEN.emergencyRepairCost);
+  assert.equal(stage.downThisTurn, false);
+  assert.equal(stage.downRemaining, 0);
+  assert.equal(simState.totalCost, prevCost + PROCESS_OPEN.emergencyRepairCost);
+});
+
+test('warehouse: storage & dock handling ops enforce capacity, queue demurrage, and scaling', () => {
+  applySupplyChainModel('traditional');
+  const dm = simState.dcMetrics;
+  assert.equal(dm.warehouseOpsOpen, false);
+
+  // OFF mode is a complete no-op
+  const offUnload = processInboundUnloading(dm, 150);
+  assert.equal(offUnload.unloaded, 150);
+  assert.equal(offUnload.queue, 0);
+  assert.equal(evaluateStorageAndDockCosts(dm, 500, 150, 40), 0);
+
+  // ON mode enforces dock bays, crew, mechanization, and slotting
+  dm.warehouseOpsOpen = true;
+  dm.dockBays = 2;
+  dm.handlingCrew = 2;
+  dm.mechanizedDock = false;
+  dm.storagePolicy = 'fifo';
+  assert.equal(refreshWarehouseMetrics(dm), 50);
+
+  dm.mechanizedDock = true;
+  dm.storagePolicy = 'slotting';
+  assert.equal(refreshWarehouseMetrics(dm), 81);
+
+  dm.mechanizedDock = false;
+  dm.storagePolicy = 'fifo';
+  dm.capacityMax = 120;
+  refreshWarehouseMetrics(dm);
+
+  const onUnload = processInboundUnloading(dm, 80);
+  assert.equal(onUnload.unloaded, 50);
+  assert.equal(onUnload.queue, 30);
+  assert.ok(onUnload.demurrageCost > 0);
+
+  const extraCost = evaluateStorageAndDockCosts(dm, 150, 50, 40);
+  assert.equal(dm.lastOverflow, 30);
+  assert.ok(dm.overflowCostAcc > 0);
+  assert.ok(dm.handlingCostAcc > 0);
+  assert.ok(extraCost > 0);
+
+  // Simulation advanceTurn integrates warehouseOpsOpen cleanly
+  initSim(false);
+  simState.dcMetrics.warehouseOpsOpen = true;
+  simState.dcMetrics.dockBays = 1;
+  simState.dcMetrics.handlingCrew = 1;
+  refreshWarehouseMetrics(simState.dcMetrics);
+  for (let i = 0; i < 4; i += 1) {
+    advanceTurn();
+  }
+  assert.ok(simState.dcMetrics.handlingCostAcc > 0);
 });
