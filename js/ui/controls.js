@@ -1,7 +1,7 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
-import { getSupplyChainModel } from '../config.js';
-import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
+import { getSupplyChainModel, FACTORY_SHIFTS } from '../config.js';
+import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, setFactoryShiftHours, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -346,6 +346,22 @@ export function bindEvents(commitTurn) {
   };
   bindDcTypeGroup('insp-dc-type-group');
   bindDcTypeGroup('ct-dc-type-group');
+  const bindShiftGroup = (groupId) => {
+    const grp = getEl(groupId);
+    if (!grp) return;
+    grp.querySelectorAll('[data-shift]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const h = setFactoryShiftHours(Number(btn.dataset.shift));
+        const info = FACTORY_SHIFTS[h];
+        playToggle(true);
+        if (sceneRef.current) sceneRef.current.syncDynamicInteriorStocks(simState);
+        syncAllUI();
+        showToast(`교대제 전환: ${info.label} (일일 ${info.minutes}분 · 유효 Capa ${simState.facMetrics.effCapa} EA)`);
+      });
+    });
+  };
+  bindShiftGroup('insp-fac-shift-group');
+  bindShiftGroup('ct-fac-shift-group');
   getEl('insp-chk-whops').addEventListener('change', (e) => {
     simState.dcMetrics.warehouseOpsOpen = e.target.checked;
     playToggle(e.target.checked);

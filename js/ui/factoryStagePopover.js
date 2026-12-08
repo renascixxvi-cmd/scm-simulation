@@ -1,6 +1,6 @@
 // 3D 공장 내부 설비 클릭 시 열리는 공정별 퀵 제어 팝오버
 
-import { PROCESS_OPEN, getIndustryFactoryTheme } from '../config.js';
+import { PROCESS_OPEN, normalizeShiftHours, getIndustryFactoryTheme } from '../config.js';
 import { simState, syncFactoryDerived, repairFactoryStage } from '../engine/simulation.js';
 import { ensureProcessStages, normalizeStage, stageCapacity } from '../engine/process.js';
 import { sceneRef } from './sceneRef.js';
@@ -54,10 +54,11 @@ function renderFactoryStagePopover() {
   if (!stage) return;
 
   const limits = PROCESS_OPEN.limits;
-  const capa = stageCapacity(stage, fm.overtime);
+  const shiftHours = normalizeShiftHours(fm.shiftHours);
+  const capa = stageCapacity(stage, fm.overtime, shiftHours);
   const utilPct = Math.round((stage.lastUtil || 0) * 100);
   const isDown = Boolean(stage.downThisTurn || stage.downRemaining > 0);
-  const stageLaborCost = stage.workers * PROCESS_OPEN.workerCostPerTurn;
+  const stageLaborCost = Math.round(stage.workers * PROCESS_OPEN.workerCostPerTurn * (shiftHours / 8));
 
   const indStage = getIndustryFactoryTheme(simState.modelId).stages.find((s) => s.id === stage.id);
   titleEl.textContent = `${indStage ? indStage.label : stage.name} 공정 제어`;
@@ -116,7 +117,7 @@ function renderFactoryStagePopover() {
     </div>
     <div class="slider-item">
       <div class="slider-head"><span>단위 가공시간</span><strong class="tabular">${stage.processTime} 분</strong></div>
-      <input id="fac-pop-time" type="range" min="${limits.processTime.min}" max="${limits.processTime.max}" step="0.5" value="${stage.processTime}" />
+      <input id="fac-pop-time" type="range" min="${limits.processTime.min}" max="${limits.processTime.max}" step="2" value="${stage.processTime}" />
     </div>
     <div class="slider-item">
       <div class="slider-head"><span>고장 확률</span><strong class="tabular">${Math.round(stage.failureProb * 100)}%</strong></div>

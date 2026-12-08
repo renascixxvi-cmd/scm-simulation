@@ -387,20 +387,26 @@ export const simsEffectMethods = {
       }
     }
 
-    // 2. Turn-linked smooth Day -> Sunset -> Night -> Dawn Cycle
+    // 2. Turn-linked smooth 1 Turn = 1 Day (Morning -> Noon -> Sunset -> Night -> Dawn) timelapse
     if (this.autoTimeCycle && !state.nightMode) {
-      const targetClock = state.turn + (state.running ? turnProgress : 0);
-      if (state.turn === 0 && !state.running) {
-        this._smoothClockTurn = 0;
-        this._lastClockDay = 1;
+      if (state.running) {
+        const targetClock = state.turn + turnProgress;
+        if (Math.abs(targetClock - this._smoothClockTurn) > 1.5) {
+          this._smoothClockTurn = targetClock;
+        } else {
+          this._smoothClockTurn += (targetClock - this._smoothClockTurn) * Math.min(1, dt * 16);
+        }
       } else {
-        this._smoothClockTurn += (targetClock - this._smoothClockTurn) * Math.min(1, dt * 6.5);
+        const pausedClock = state.turn + (turnProgress > 0.01 ? turnProgress : 0.25);
+        this._smoothClockTurn += (pausedClock - this._smoothClockTurn) * Math.min(1, dt * 8);
       }
 
       const clock = formatSimClock(this._smoothClockTurn, 0);
-      if (clock.day > this._lastClockDay) {
+      if (state.running && clock.day > this._lastClockDay) {
         this._lastClockDay = clock.day;
         playDawnChime();
+      } else if (!state.running) {
+        this._lastClockDay = clock.day;
       }
 
       const daySkyHex = DAY_SKY_HEX[state.modelId] || DAY_SKY_HEX.traditional;

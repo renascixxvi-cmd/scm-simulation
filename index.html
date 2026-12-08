@@ -266,6 +266,14 @@
           <!-- 02. Factory Dedicated Levers -->
           <div id="insp-fac-levers" class="slider-group hidden">
             <div class="slider-item">
+              <div class="slider-head"><span>공장 교대제</span><strong id="insp-fac-shift-lbl">1교대 (8h · 480분)</strong></div>
+              <div id="insp-fac-shift-group" class="shift-grid">
+                <button type="button" class="dc-type-btn active" data-shift="8">1교대 (8h)</button>
+                <button type="button" class="dc-type-btn" data-shift="16">2교대 (16h)</button>
+                <button type="button" class="dc-type-btn" data-shift="24">3교대 (24h)</button>
+              </div>
+            </div>
+            <div class="slider-item">
               <div class="slider-head"><span>목표 생산 로트 크기</span><strong class="tabular"><span id="insp-val-lot">30</span> EA</strong></div>
               <input id="insp-sld-lot" type="range" min="10" max="80" step="5" value="30" />
               <div class="hint-note">로트 축소 시 셋업 손실 증가(OEE 하락), 확대 시 묶음 파동 증가</div>
@@ -588,6 +596,14 @@
             <div class="ct-card slider-group">
               <div class="ct-card-title">02. 공장 What-If &amp; TPM 제어</div>
               <div class="slider-item">
+                <div class="slider-head"><span>공장 교대제</span><strong id="ct-fac-shift-lbl">1교대 (8h · 480분)</strong></div>
+                <div id="ct-fac-shift-group" class="shift-grid">
+                  <button type="button" class="dc-type-btn active" data-shift="8">1교대 (8h)</button>
+                  <button type="button" class="dc-type-btn" data-shift="16">2교대 (16h)</button>
+                  <button type="button" class="dc-type-btn" data-shift="24">3교대 (24h)</button>
+                </div>
+              </div>
+              <div class="slider-item">
                 <div class="slider-head"><span>목표 생산 로트 크기</span><strong class="tabular"><span id="ct-fac-val-lot">30</span> EA</strong></div>
                 <input id="ct-fac-sld-lot" type="range" min="10" max="80" step="5" value="30" />
               </div>
@@ -667,7 +683,7 @@
                 <canvas id="chart-fac-takt" class="chart-canvas"></canvas>
               </div>
               <div class="ct-card">
-                <div class="ct-card-title">OEE 6대 로스 파레토 (60분 기준 손실)</div>
+                <div class="ct-card-title">OEE 6대 로스 파레토 (일일 가동시간 기준 손실)</div>
                 <canvas id="chart-fac-loss" class="chart-canvas"></canvas>
               </div>
               <div class="ct-card">

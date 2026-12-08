@@ -159,7 +159,7 @@ export function drawTaktBarChart(canvasId, info) {
   ctx.fillStyle = '#dc2626';
   ctx.font = 'bold 10px sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`Takt ${info.taktMin}분 (수요 ${info.demand} EA)`, w - pad.r, Math.max(13, taktY - 5));
+  ctx.fillText(`Takt ${info.taktMin}분 (${info.shiftHours || 8}h · 수요 ${info.demand} EA)`, w - pad.r, Math.max(13, taktY - 5));
 }
 
 export function drawLossParetoChart(canvasId, info) {
@@ -208,7 +208,7 @@ export function drawLossParetoChart(canvasId, info) {
   ctx.fillStyle = '#334155';
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`유효가동 ${info.productiveMin}분 / 총손실 ${info.totalLossMin}분 (60분 기준)`, pad.l, 13);
+  ctx.fillText(`유효가동 ${info.productiveMin}분 / 총손실 ${info.totalLossMin}분 (${info.plannedMin}분 · ${info.shiftHours || 8}h 기준)`, pad.l, 13);
 }
 
 export function drawKingmanCurveChart(canvasId, info) {

@@ -6,7 +6,7 @@
 // 검사는 시드 난수로 불량을 버리고, 포장에서 나온 양품만 완제품이 됩니다.
 // 난수는 수요 rng가 아니라 공정 전용 스트림입니다.
 
-import { OEE, PROCESS_OPEN } from '../config.js';
+import { OEE, PROCESS_OPEN, normalizeShiftHours, getFactoryTurnMinutes } from '../config.js';
 import { updateFactoryOee } from './kpi.js';
 
 function clamp(value, min, max) {
@@ -66,13 +66,14 @@ export function normalizeStage(stage) {
 }
 
 // 작업자는 한 단위를 더 빨리 끝내지 않고, 동시에 처리하는 수량을 올립니다.
-// 단위 한 개의 터치타임은 가공시간 / (속도 × 60분) 입니다.
-export function stageCapacity(stage, overtime) {
+// 단위 한 개의 터치타임은 가공시간 / (속도 × 일일가동시간(분)) 입니다.
+export function stageCapacity(stage, overtime, shiftHours = 8) {
   const time = Math.max(PROCESS_OPEN.limits.processTime.min, Number(stage.processTime) || 1);
   const workers = Math.max(0, Number(stage.workers) || 0);
   const speed = Math.max(0, Number(stage.speed) || 0);
   const ot = overtime ? OEE.overtimeCapaMultiplier : 1;
-  return Math.max(0, Math.floor((workers * speed * PROCESS_OPEN.turnMinutes * ot) / time));
+  const turnMin = normalizeShiftHours(shiftHours) * 60;
+  return Math.max(0, Math.floor((workers * speed * turnMin * ot) / time));
 }
 
 function stageAvailability(stage) {
@@ -131,8 +132,10 @@ export function resetProcessRuntime(fm) {
 export function refreshOpenProcessMetrics(fm) {
   ensureProcessStages(fm);
   fm.stages.forEach(normalizeStage);
+  const shiftHours = normalizeShiftHours(fm.shiftHours);
+  const turnMin = getFactoryTurnMinutes(fm);
   const overtime = Boolean(fm.overtime);
-  const capas = fm.stages.map((stage) => stageCapacity(stage, overtime));
+  const capas = fm.stages.map((stage) => stageCapacity(stage, overtime, shiftHours));
   const minCapa = Math.min(...capas);
   const inspect = fm.stages.find((stage) => stage.hasDefect);
   const defectRate = inspect ? inspect.defectRate : 0;
@@ -149,7 +152,7 @@ export function refreshOpenProcessMetrics(fm) {
   let touch = 0;
   fm.stages.forEach((stage) => {
     const speed = Math.max(PROCESS_OPEN.limits.speed.min, stage.speed);
-    touch += stage.processTime / (PROCESS_OPEN.turnMinutes * speed);
+    touch += stage.processTime / (turnMin * speed);
   });
   fm.throughputTurns = +touch.toFixed(2);
   const rate = fm.effCapa > 0 ? fm.effCapa : 0;
@@ -169,9 +172,10 @@ export function refreshOpenProcessMetrics(fm) {
 export function processCostRates(fm) {
   ensureProcessStages(fm);
   const workers = fm.stages.reduce((sum, stage) => sum + Math.max(0, Math.round(Number(stage.workers) || 0)), 0);
+  const shiftMult = normalizeShiftHours(fm.shiftHours) / 8;
   return {
     workers,
-    workerCost: workers * PROCESS_OPEN.workerCostPerTurn,
+    workerCost: Math.round(workers * PROCESS_OPEN.workerCostPerTurn * shiftMult),
     repairCost: PROCESS_OPEN.repairCostPerTurn
   };
 }
@@ -212,9 +216,9 @@ function scrapUnits(qty, rate, rng) {
   return defects;
 }
 
-function pickBottleneck(stages, overtime) {
+function pickBottleneck(stages, overtime, shiftHours = 8) {
   const capas = stages.map((stage) => (
-    stage.downThisTurn || stage.downRemaining > 0 ? 0 : stageCapacity(stage, overtime)
+    stage.downThisTurn || stage.downRemaining > 0 ? 0 : stageCapacity(stage, overtime, shiftHours)
   ));
   const minCapa = Math.min(...capas);
   if (minCapa > 0 && capas.every((capa) => capa === minCapa)) return null;
@@ -228,8 +232,9 @@ export function runOpenFactoryLine(fm, prodReq, rng) {
   fm.stages.forEach(normalizeStage);
   fm.stages.forEach((stage) => rollBreakdown(stage, rng));
 
+  const shiftHours = normalizeShiftHours(fm.shiftHours);
   const overtime = Boolean(fm.overtime);
-  const capa = fm.stages.map((stage) => (stage.downThisTurn ? 0 : stageCapacity(stage, overtime)));
+  const capa = fm.stages.map((stage) => (stage.downThisTurn ? 0 : stageCapacity(stage, overtime, shiftHours)));
   const inspect = fm.stages.find((stage) => stage.hasDefect);
   const defectRate = inspect ? inspect.defectRate : 0;
   const yieldRate = Math.max(0, 1 - defectRate);
@@ -286,14 +291,15 @@ export function runOpenFactoryLine(fm, prodReq, rng) {
   fm.starvationAcc += starvation;
   fm.wip = bufferWip(fm);
   fm.turnGrossCapa = capa.length ? Math.min(...capa) : 0;
-  fm.openBottleneckId = pickBottleneck(fm.stages, overtime);
+  fm.openBottleneckId = pickBottleneck(fm.stages, overtime, shiftHours);
   const rate = fm.effCapa > 0 ? fm.effCapa : 0;
   fm.wipTurns = rate > 0 ? +(fm.wip / rate).toFixed(2) : 0;
 
-  const workerCost = fm.stages.reduce(
+  const shiftMult = shiftHours / 8;
+  const workerCost = Math.round(fm.stages.reduce(
     (sum, stage) => sum + Math.max(0, stage.workers),
     0
-  ) * PROCESS_OPEN.workerCostPerTurn;
+  ) * PROCESS_OPEN.workerCostPerTurn * shiftMult);
   const repairCost = fm.stages.filter((stage) => stage.downThisTurn).length * PROCESS_OPEN.repairCostPerTurn;
   return workerCost + repairCost;
 }
