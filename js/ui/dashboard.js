@@ -559,6 +559,8 @@ function syncModelChrome() {
 
 export function syncLiveTurnProgress(progress = 0) {
   const p = simState.running ? Math.max(0, Math.min(1, Number(progress) || 0)) : 0;
+  setText('hdr-turn-text', `TURN ${simState.turn}`);
+  setText('hud-turn', `TURN ${simState.turn}`);
   const hdrBar = getEl('hdr-turn-bar');
   if (hdrBar) hdrBar.style.transform = `scaleX(${p.toFixed(3)})`;
   const hudBar = getEl('hud-turn-bar');
