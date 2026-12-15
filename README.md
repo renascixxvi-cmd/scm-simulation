@@ -3,7 +3,8 @@
 5단계 공급망을 턴마다 진행하는 시뮬레이션입니다. 순서는 1차 공급자, 공장, 물류센터(DC), 도매상, 소매상입니다. 각 단계는 order-up-to(기준재고)로 발주하고, 화면에는 총비용, 충족률, 채찍효과, 공장 OEE가 나옵니다. 같은 숫자는 Three.js로 그린 3D 현장에도 반영됩니다.
 
 GitHub Pages는 빌드 없이 이 저장소의 `main` 루트를 그대로 제공합니다.  
-- 라이브 웹 시뮬레이터: https://renascixxvi-cmd.github.io/scm-simulation/
+- 🎓 **학습용 3D 공급망 시뮬레이터 (`SCM Lab`)**: https://renascixxvi-cmd.github.io/scm-simulation/
+- 🏭 **기업 실전용 중소 제조공장 손익·생존 리허설 (`/factory/`)**: https://renascixxvi-cmd.github.io/scm-simulation/factory/
 - [입문자용 A to Z 사용 가이드 (USER_GUIDE.md)](USER_GUIDE.md)
 
 ![SCM SIMULATOR 3D 전체 개요](docs/scm-simulator-overview.png)
