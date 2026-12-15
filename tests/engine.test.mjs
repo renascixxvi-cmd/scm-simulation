@@ -60,6 +60,10 @@ import {
   evaluateStorageAndDockCosts,
   refreshWarehouseMetrics
 } from '../js/engine/warehouse.js';
+import {
+  buildDefenseStrategies,
+  runStressTestMatrix
+} from '../js/engine/stressTest.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
 
 test('rng: mulberry32 is deterministic for the same seed and deriveProcessSeed is non-zero', () => {
@@ -540,4 +544,35 @@ test('finance: P&L identities, DSO/DPO cash flow, tariff, BEP, and cash-out dete
   assert.equal(simState.finConfig.unitPrice, 145);
   applySupplyChainModel('traditional');
   assert.equal(simState.finConfig.tariffRate, 0);
+});
+
+test('stressTest: batch matrix runs isolated without mutating live simState and computes thresholds', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  advanceTurn();
+  const liveTurnBefore = simState.turn;
+  const liveOhBefore = simState.nodes.RETAILER.oh;
+
+  const strats = buildDefenseStrategies('fast');
+  assert.ok(strats.length >= 6);
+
+  const res = runStressTestMatrix({
+    modelId: 'traditional',
+    scale: 'fast',
+    horizonDays: 20,
+    baseSeed: 20261216
+  });
+
+  // Live simState must be completely restored
+  assert.equal(simState.turn, liveTurnBefore);
+  assert.equal(simState.nodes.RETAILER.oh, liveOhBefore);
+
+  // Statistical outputs & decision thresholds must be populated
+  assert.equal(res.meta.totalRuns, res.meta.strategyCount * res.meta.crisisCount);
+  assert.ok(res.summary.survivalRatePct >= 0 && res.summary.survivalRatePct <= 100);
+  assert.ok(res.summary.profitP10 <= res.summary.profitP50 && res.summary.profitP50 <= res.summary.profitP90);
+  assert.equal(res.histogram.length, 10);
+  assert.equal(res.topDefenses.length, 5);
+  assert.ok(res.decisionThresholds.bepDailyUnits > 0);
+  assert.equal(res.decisionThresholds.checklist.length, 3);
 });

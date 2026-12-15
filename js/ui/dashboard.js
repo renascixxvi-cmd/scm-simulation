@@ -13,6 +13,7 @@ import { registerProcessHandlers, ensureProcessEditors } from './processPanel.js
 import { closeFactoryStagePopover, syncFactoryStagePopover } from './factoryStagePopover.js';
 import { closeDcZonePopover, syncDcZonePopover } from './dcZonePopover.js';
 import { syncInspectorRoleCard } from './modelGuide.js';
+import { redrawStressCharts } from './stressPanel.js';
 
 function formatPipelineSummary(pipeKey) {
   const arr = simState.pipelines[pipeKey];
@@ -1068,6 +1069,8 @@ function syncControlTowerUI(fillRate, supBwe) {
         </tr>
       `).join('');
     }
+  } else if (sub === 'STRESS') {
+    redrawStressCharts();
   }
 
   redrawVisibleCharts();
