@@ -64,6 +64,11 @@ import {
   buildDefenseStrategies,
   runStressTestMatrix
 } from '../js/engine/stressTest.js';
+import {
+  COMPANY_BRIEF_EXAMPLES,
+  parseCompanyBriefing,
+  buildAiLoopReport
+} from '../js/engine/aiAdvisor.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
 
 test('rng: mulberry32 is deterministic for the same seed and deriveProcessSeed is non-zero', () => {
@@ -575,4 +580,34 @@ test('stressTest: batch matrix runs isolated without mutating live simState and 
   assert.equal(res.topDefenses.length, 5);
   assert.ok(res.decisionThresholds.bepDailyUnits > 0);
   assert.equal(res.decisionThresholds.checklist.length, 3);
+});
+
+test('aiAdvisor: parses natural-language company briefing and executes verified stress-test report', () => {
+  const design = parseCompanyBriefing(COMPANY_BRIEF_EXAMPLES.cosmetics_d2c.text);
+  assert.equal(design.modelId, 'd2c');
+  assert.equal(design.finConfig.unitPrice, 52);
+  assert.equal(design.finConfig.rawUnitCost, 15);
+  assert.equal(design.finConfig.dailyFixedOpex, 580);
+  assert.equal(design.finConfig.initialCash, 24000);
+  assert.equal(design.finConfig.arDays, 2);
+  assert.equal(design.finConfig.tariffRate, 10);
+  assert.equal(design.baseDemand, 45);
+  assert.equal(design.customCrises.length, 8);
+  assert.equal(design.customStrategies.length, 12);
+
+  const stress = runStressTestMatrix({
+    modelId: design.modelId,
+    finConfig: design.finConfig,
+    baseDemandOverride: design.baseDemand,
+    customCrises: design.customCrises,
+    customStrategies: design.customStrategies,
+    horizonDays: 20,
+    baseSeed: 20261216
+  });
+  assert.equal(stress.meta.totalRuns, 96);
+
+  const report = buildAiLoopReport(design, stress);
+  assert.ok(['ok', 'warn', 'danger'].includes(report.verdict.level));
+  assert.ok(report.bestDefense && report.bestDefense.label.length > 0);
+  assert.ok(report.thresholds.bepDailyUnits > 0);
 });
