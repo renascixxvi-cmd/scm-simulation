@@ -166,45 +166,141 @@ export function parseCompanyBriefing(briefText, fallbackFinConfig = null) {
   };
 }
 
-export async function requestGeminiDesign(apiKey, briefText, fallbackFinConfig) {
+export const GEMINI_MODEL_CANDIDATES = [
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+  'gemini-2.5-flash-lite'
+];
+
+export function extractJsonFromGeminiResponse(data) {
+  const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && Array.isArray(data.candidates[0].content.parts)
+    ? data.candidates[0].content.parts
+    : [];
+  // Filter out Gemini 2.5 thinking parts so JSON.parse never fails on reasoning text
+  const outputParts = parts.filter((p) => !p.thought && typeof p.text === 'string');
+  const rawTxt = (outputParts.length ? outputParts : parts)
+    .map((p) => (typeof p.text === 'string' ? p.text : ''))
+    .join('')
+    .trim();
+  if (!rawTxt) throw new Error('Gemini 응답이 비어 있습니다.');
+
+  const cleaned = rawTxt
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Gemini 응답에서 JSON을 파싱하지 못했습니다.');
+  }
+}
+
+function mergeValidFinanceFields(baseFin, incoming) {
+  if (!incoming || typeof incoming !== 'object') return { ...baseFin };
+  const merged = { ...baseFin };
+  const rules = {
+    unitPrice: [1, 10000],
+    rawUnitCost: [0, 5000],
+    transportUnitCost: [0, 500],
+    transportFixedCost: [0, 5000],
+    dailyFixedOpex: [0, 100000],
+    initialCash: [500, 10000000],
+    arDays: [0, 45],
+    apDays: [0, 45],
+    tariffRate: [0, 80]
+  };
+  Object.keys(rules).forEach((k) => {
+    const raw = incoming[k];
+    if (raw === null || raw === undefined || raw === '') return;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    const [min, max] = rules[k];
+    merged[k] = (k === 'arDays' || k === 'apDays')
+      ? Math.round(Math.min(max, Math.max(min, n)))
+      : Math.min(max, Math.max(min, n));
+  });
+  return merged;
+}
+
+async function callGeminiGenerateContent(key, body, fetchImpl = fetch) {
+  let lastErr = null;
+  for (let i = 0; i < GEMINI_MODEL_CANDIDATES.length; i += 1) {
+    const model = GEMINI_MODEL_CANDIDATES[i];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    const resp = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      return { model, data };
+    }
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const errJson = await resp.json();
+      if (errJson && errJson.error && errJson.error.message) {
+        detail = `${resp.status}: ${errJson.error.message}`;
+      }
+    } catch {
+      // ignore non-json error
+    }
+    lastErr = new Error(detail);
+    // Stop immediately on invalid API key / auth error (400/401/403)
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      if (/API key|permission|unauthenticated|invalid/i.test(detail)) {
+        throw lastErr;
+      }
+    }
+  }
+  throw lastErr || new Error('Gemini API 호출 실패');
+}
+
+export async function testGeminiApiKey(apiKey, fetchImpl = fetch) {
+  const key = String(apiKey || '').trim();
+  if (!key) throw new Error('API 키를 입력해 주세요.');
+  const { model } = await callGeminiGenerateContent(key, {
+    contents: [{ parts: [{ text: 'Reply with {"ok":true}' }] }],
+    generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32, temperature: 0 }
+  }, fetchImpl);
+  return { ok: true, model };
+}
+
+export async function requestGeminiDesign(apiKey, briefText, fallbackFinConfig, fetchImpl = fetch) {
   const local = parseCompanyBriefing(briefText, fallbackFinConfig);
   const key = String(apiKey || '').trim();
   if (!key) return local;
 
   const prompt = [
     '당신은 공급망 리스크 시뮬레이션의 "파산 설계자(공격)"이자 "공급망 설계자(방어)"입니다.',
-    '아래 기업 브리핑을 분석해 JSON만 반환하세요(마크다운 코드블록 없이 순수 JSON).',
-    '필드:',
-    '- modelId: "traditional" | "d2c" | "coldchain" | "b2b_mto" | "global_import"',
-    '- baseDemand: 15~120 정수',
-    '- finConfig: { unitPrice, rawUnitCost, dailyFixedOpex, initialCash, arDays, apDays, tariffRate }',
-    '- architectNote: 1~2문장 한국어 설계 요약',
-    '- extraCrises: 2개 맞춤 위기 배열 [{ id, name, scenario("stable"|"step"|"seasonal"|"spike"), cv(0.1~0.4), rawMult(0.9~1.6), transMult(1~1.5), tariffAdd(0~25), arAdd(0~10), disrupt(boolean), ltAdd(0~3), demandMult(0.6~1.3) }]',
+    '아래 기업 브리핑을 분석해 순수 JSON 객체만 반환하세요(설명·마크다운 코드블록 금지).',
+    '스키마:',
+    '{',
+    '  "modelId": "traditional" | "d2c" | "coldchain" | "b2b_mto" | "global_import",',
+    '  "baseDemand": 15~120 정수,',
+    '  "finConfig": { "unitPrice": number, "rawUnitCost": number, "dailyFixedOpex": number, "initialCash": number, "arDays": integer, "apDays": integer, "tariffRate": number },',
+    '  "architectNote": "1~2문장 한국어 설계 요약",',
+    '  "extraCrises": [ { "id": "string", "name": "한국어 위기명(16자 이내)", "scenario": "stable"|"step"|"seasonal"|"spike", "cv": 0.1~0.4, "rawMult": 0.9~1.6, "transMult": 1.0~1.5, "tariffAdd": 0~25, "arAdd": 0~10, "disrupt": boolean, "ltAdd": 0~3, "demandMult": 0.6~1.3 } ]',
+    '}',
     '',
     `기업 브리핑: ${briefText}`
   ].join('\n');
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.4 }
-    })
-  });
-  if (!resp.ok) {
-    throw new Error(`Gemini API HTTP ${resp.status}`);
-  }
-  const data = await resp.json();
-  const rawTxt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts
-    ? data.candidates[0].content.parts.map((p) => p.text || '').join('')
-    : '';
-  const parsed = JSON.parse(rawTxt);
+  const { model, data } = await callGeminiGenerateContent(key, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.35 }
+  }, fetchImpl);
+
+  const parsed = extractJsonFromGeminiResponse(data);
 
   const validModels = ['traditional', 'd2c', 'coldchain', 'b2b_mto', 'global_import'];
   const modelId = validModels.includes(parsed.modelId) ? parsed.modelId : local.modelId;
-  const finConfig = { ...local.finConfig, ...(parsed.finConfig || {}) };
+  const finConfig = mergeValidFinanceFields(local.finConfig, parsed.finConfig);
   const extraCrises = Array.isArray(parsed.extraCrises)
     ? parsed.extraCrises.slice(0, 3).map((c, idx) => ({
       id: `gem_c${idx + 1}`,
@@ -223,7 +319,8 @@ export async function requestGeminiDesign(apiKey, briefText, fallbackFinConfig) 
 
   return {
     ...local,
-    source: 'gemini-2.5-flash',
+    source: model,
+    aiCrisesNames: extraCrises.map((c) => c.name),
     modelId,
     baseDemand: Number.isFinite(Number(parsed.baseDemand))
       ? Math.max(15, Math.min(120, Math.round(Number(parsed.baseDemand))))
@@ -244,8 +341,10 @@ export function buildAiLoopReport(design, stressResult) {
       ? { level: 'warn', title: '조건부 생존 (임계점 주의)', desc: `생존율 ${s.survivalRatePct}%입니다. 특정 복합 위기에서 유동성 압박이 발생하므로 아래 임계점을 현장에서 반드시 점검하세요.` }
       : { level: 'danger', title: '고위험 구조 (재설계 권고)', desc: `생존율이 ${s.survivalRatePct}%에 불과합니다. 초기 운전자본 확충 또는 최강 방어 전략 전환 없이는 현금 고갈 위험이 매우 높습니다.` };
 
+  const isGemini = Boolean(design.source && design.source.startsWith('gemini-'));
   return {
-    sourceLabel: design.source === 'gemini-2.5-flash' ? 'Gemini AI 설계 + 코드 전수 검증' : '내장 설계자 + 코드 전수 검증',
+    sourceLabel: isGemini ? `Gemini (${design.source}) 설계 + 코드 전수 검증` : '내장 설계자 + 코드 전수 검증',
+    aiCrisesNames: design.aiCrisesNames || [],
     architectNote: design.architectNote,
     verdict,
     bestDefense: best ? {
