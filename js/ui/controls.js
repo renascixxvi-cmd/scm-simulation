@@ -16,6 +16,7 @@ import {
 } from './dashboard.js';
 import { redrawVisibleCharts } from './charts.js';
 import { initSnapshotControls, saveCurrentSnapshot } from './snapshots.js';
+import { initStressPanel } from './stressPanel.js';
 import { bindFactoryStagePopover } from './factoryStagePopover.js';
 import { bindDcZonePopover } from './dcZonePopover.js';
 import { initModelGuideModal } from './modelGuide.js';
@@ -50,6 +51,7 @@ export function bindEvents(commitTurn) {
   getEl('tab-ct').addEventListener('click', () => setMainTab('CT'));
   uiCache.ctTabEls.forEach((b) => b.addEventListener('click', () => setCtSubTab(b.dataset.ct)));
   initSnapshotControls();
+  initStressPanel(syncAllUI);
   bindFactoryStagePopover(syncAllUI);
   bindDcZonePopover(syncAllUI);
   const camPresetBtns = Array.from(document.querySelectorAll('[data-cam-preset]'));

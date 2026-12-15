@@ -351,6 +351,77 @@ export function drawCashFlowChart(canvasId, cashData, invData, labels) {
   drawSeries(cashData, '#10b981', 2.4);
 }
 
+export function drawStressHistChart(canvasId, bins, summary) {
+  const prep = prepareCanvas(canvasId, 440, 220);
+  if (!prep || !bins || !bins.length) return;
+  const { ctx, w, h } = prep;
+  const pad = { l: 38, r: 14, t: 24, b: 30 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  const maxCnt = Math.max(1, ...bins.map((b) => b.count)) * 1.18;
+  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i += 1) {
+    const val = (maxCnt * i) / 4;
+    const y = pad.t + ph - (i / 4) * ph;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillText(Math.round(val), pad.l - 5, y + 3);
+  }
+
+  const step = pw / bins.length;
+  const barW = Math.max(10, step * 0.72);
+  bins.forEach((b, idx) => {
+    const cx = pad.l + step * idx + step * 0.5;
+    const bh = (b.count / maxCnt) * ph;
+    const y = pad.t + ph - bh;
+    ctx.fillStyle = b.mid < 0 ? '#ef4444' : '#10b981';
+    ctx.fillRect(cx - barW * 0.5, y, barW, bh);
+    if (b.count > 0) {
+      ctx.fillStyle = '#1e293b'; ctx.font = 'bold 9.5px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(String(b.count), cx, Math.max(pad.t + 9, y - 3));
+    }
+    if (idx % 2 === 0 || idx === bins.length - 1) {
+      ctx.fillStyle = '#64748b'; ctx.font = '9.5px sans-serif'; ctx.textAlign = 'center';
+      const kLbl = `${Math.round(b.mid / 1000)}k`;
+      ctx.fillText(kLbl, cx, h - 10);
+    }
+  });
+
+  if (summary) {
+    ctx.fillStyle = '#334155'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(`P10: $${summary.profitP10.toLocaleString()}  |  P50: $${summary.profitP50.toLocaleString()}  |  P90: $${summary.profitP90.toLocaleString()}`, pad.l, 13);
+  }
+}
+
+export function drawStressCrisisChart(canvasId, crisisSummary) {
+  const prep = prepareCanvas(canvasId, 440, 220);
+  if (!prep || !crisisSummary || !crisisSummary.length) return;
+  const { ctx, w, h } = prep;
+  const items = crisisSummary.slice(0, 8);
+  const pad = { l: 126, r: 42, t: 18, b: 14 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+  const rowH = ph / items.length;
+  const barH = Math.min(16, rowH * 0.62);
+
+  items.forEach((it, idx) => {
+    const cy = pad.t + rowH * idx + rowH * 0.5;
+    ctx.fillStyle = '#334155'; ctx.font = '10.5px sans-serif'; ctx.textAlign = 'right';
+    ctx.fillText(it.name, pad.l - 8, cy + 3.5);
+
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(pad.l, cy - barH * 0.5, pw, barH);
+
+    const bw = (Math.max(0, Math.min(100, it.survivalPct)) / 100) * pw;
+    ctx.fillStyle = it.survivalPct >= 85 ? '#10b981' : (it.survivalPct >= 60 ? '#f59e0b' : '#ef4444');
+    ctx.fillRect(pad.l, cy - barH * 0.5, bw, barH);
+
+    ctx.fillStyle = '#0f172a'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(`${it.survivalPct}%`, pad.l + pw + 6, cy + 3.5);
+  });
+}
+
 // =========================================================================
 
 export function redrawVisibleCharts() {

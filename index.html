@@ -384,6 +384,7 @@
         <nav class="ct-subnav">
           <button class="ct-tab active" data-ct="OVERVIEW">전체 요약</button>
           <button class="ct-tab" data-ct="FINANCE">💰 재무·손익 (P&amp;L)</button>
+          <button class="ct-tab" data-ct="STRESS">🧪 스트레스 테스트</button>
           <button class="ct-tab" data-ct="RAW_TERMINAL">00. 조달 터미널</button>
           <button class="ct-tab" data-ct="SUPPLIER">01. 1차 공급자</button>
           <button class="ct-tab" data-ct="FACTORY">02. 공장 (제조·TPM)</button>
@@ -971,6 +972,77 @@
                   </table>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STRESS TEST ('만 개의 공급망' VERIFICATION LOOP) SUB-TAB -->
+        <div id="ct-pane-STRESS" class="ct-subpane hidden">
+          <div class="ct-card" style="margin-bottom:14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+              <div>
+                <div class="ct-card-title" style="margin-bottom:2px;">🧪 ‘만 개의 공급망’ 공격(파산 설계자) × 방어(공급망 설계자) 리허설</div>
+                <div id="ct-stress-status" class="ct-card-sub" style="margin-bottom:0;">현재 업종·재무 조건을 기준으로 수백~천여 개의 운영 전략과 위기 시나리오를 코드 엔진이 일괄 검증해 생존 분포와 현장 검증 임계점을 도출합니다.</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <select id="sel-stress-scale" class="select-ctrl" aria-label="리허설 규모">
+                  <option value="fast">빠른 리허설 (108개 공급망)</option>
+                  <option value="standard" selected>정밀 리허설 (576개 공급망)</option>
+                  <option value="large">대규모 리허설 (768개 공급망)</option>
+                </select>
+                <select id="sel-stress-horizon" class="select-ctrl" aria-label="검증 기간">
+                  <option value="60">60일 (2개월)</option>
+                  <option value="90" selected>90일 (1분기)</option>
+                  <option value="180">180일 (반기)</option>
+                </select>
+                <button id="btn-stress-run" class="btn btn-primary" type="button">🚀 스트레스 테스트 실행</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="ct-kpi-row tabular" style="margin-bottom:14px;">
+            <div class="ct-card"><div class="ct-card-sub">전체 생존율 (현금 고갈 0회)</div><div id="ct-stress-surv" class="ct-kpi-val">—</div></div>
+            <div class="ct-card"><div class="ct-card-sub">영업이익 중앙값 (P50)</div><div id="ct-stress-p50" class="ct-kpi-val">—</div></div>
+            <div class="ct-card"><div class="ct-card-sub">하위 10% 위기 이익 (P10)</div><div id="ct-stress-p10" class="ct-kpi-val">—</div></div>
+            <div class="ct-card"><div class="ct-card-sub">90% 생존 최소 운전자본</div><div id="ct-stress-mincash" class="ct-kpi-val">—</div></div>
+            <div class="ct-card"><div class="ct-card-sub">최강 방어 전략 생존율</div><div id="ct-stress-best" class="ct-kpi-val">—</div></div>
+          </div>
+
+          <div class="ct-grid-2" style="margin-bottom:14px;">
+            <div class="ct-card">
+              <div class="ct-card-title">영업이익 분포 히스토그램 (적자 vs 흑자 분포)</div>
+              <canvas id="chart-stress-hist" class="chart-canvas"></canvas>
+            </div>
+            <div class="ct-card">
+              <div class="ct-card-title">파산 설계자 위기 시나리오별 생존율 (취약 위기 순)</div>
+              <canvas id="chart-stress-crisis" class="chart-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="ct-card" style="margin-bottom:14px;">
+            <div class="ct-card-title">현장 검증 결정 임계점 (Decision Thresholds &amp; 붕괴 원인)</div>
+            <div id="ct-stress-thresholds" class="hint-note" style="margin-top:6px;">상단 [스트레스 테스트 실행] 버튼을 누르면 현장 검증 체크리스트와 결정 임계점이 생성됩니다.</div>
+          </div>
+
+          <div class="ct-card">
+            <div class="ct-card-title">최강 방어 전략 TOP 5 (모든 위기 조합 기준)</div>
+            <div class="table-wrap">
+              <table class="tabular">
+                <thead>
+                  <tr>
+                    <th>방어 전략 조합 (정보 · 구조 · 센터 · SS · SMED)</th>
+                    <th class="num">생존율</th>
+                    <th class="num">하위 10% 이익</th>
+                    <th class="num">중앙값 이익</th>
+                    <th class="num">하위 10% 최저현금</th>
+                    <th class="num">평균 충족률</th>
+                    <th class="num">적용</th>
+                  </tr>
+                </thead>
+                <tbody id="ct-stress-top">
+                  <tr><td colspan="7" class="hint-note" style="text-align:center;">스트레스 테스트를 실행하면 최강 방어 전략 TOP 5가 표시됩니다.</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
