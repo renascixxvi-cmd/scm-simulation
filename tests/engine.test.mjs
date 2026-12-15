@@ -30,6 +30,7 @@ import {
   applySupplyChainModel,
   applyDcCenterType,
   setFactoryShiftHours,
+  updateFinanceConfig,
   isNodeBypassed,
   setWholesalerBypass,
   repairFactoryStage
@@ -504,4 +505,39 @@ test('shifts: 8h/16h/24h shift system scales capacity, labor cost, Takt, 6 Big L
   assert.equal(simState.facMetrics.shiftHours, 8);
   applySupplyChainModel('traditional');
   assert.equal(simState.facMetrics.shiftHours, 8);
+});
+
+test('finance: P&L identities, DSO/DPO cash flow, tariff, BEP, and cash-out detection', () => {
+  applySupplyChainModel('traditional');
+  initSim(false);
+  assert.equal(simState.finConfig.unitPrice, 48);
+  assert.ok(simState.finance.bepDailyUnits > 0);
+
+  for (let i = 0; i < 6; i += 1) {
+    advanceTurn();
+  }
+  const fin = simState.finance;
+  assert.ok(fin.revenueAcc > 0);
+  assert.ok(Math.abs((fin.revenueAcc - fin.cogsAcc) - fin.grossProfitAcc) < 0.05);
+  assert.ok(Math.abs((fin.grossProfitAcc - fin.opexAcc) - fin.operatingProfitAcc) < 0.05);
+  assert.ok(fin.inventoryValue > 0);
+  assert.equal(simState.history.finCash.length, 6);
+
+  // Low initial cash + long AR triggers cash-out (bankruptcy) even with positive sales
+  updateFinanceConfig({ initialCash: 500, arDays: 10, apDays: 0, dailyFixedOpex: 600 });
+  initSim(true);
+  for (let i = 0; i < 5; i += 1) {
+    advanceTurn();
+  }
+  assert.ok(simState.finance.cashBalance < 0);
+  assert.ok(simState.finance.cashOutTurn !== null && simState.finance.cashOutTurn >= 1);
+  assert.equal(simState.finance.isBankrupt, true);
+
+  // Industry finance presets
+  applySupplyChainModel('global_import');
+  assert.equal(simState.finConfig.tariffRate, 12);
+  applySupplyChainModel('b2b_mto');
+  assert.equal(simState.finConfig.unitPrice, 145);
+  applySupplyChainModel('traditional');
+  assert.equal(simState.finConfig.tariffRate, 0);
 });

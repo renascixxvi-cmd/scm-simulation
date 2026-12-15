@@ -383,6 +383,7 @@
       <div class="ct-container">
         <nav class="ct-subnav">
           <button class="ct-tab active" data-ct="OVERVIEW">전체 요약</button>
+          <button class="ct-tab" data-ct="FINANCE">💰 재무·손익 (P&amp;L)</button>
           <button class="ct-tab" data-ct="RAW_TERMINAL">00. 조달 터미널</button>
           <button class="ct-tab" data-ct="SUPPLIER">01. 1차 공급자</button>
           <button class="ct-tab" data-ct="FACTORY">02. 공장 (제조·TPM)</button>
@@ -903,6 +904,72 @@
               <div class="ct-card">
                 <div class="ct-card-title">도매상 → 소매상 입고 파이프라인 &amp; 채널 비중</div>
                 <div id="ct-ret-pipe" class="hint-note tabular" style="margin-top:6px;">-</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FINANCE (P&L & CASH FLOW) SUB-TAB -->
+        <div id="ct-pane-FINANCE" class="ct-subpane hidden">
+          <div class="ct-kpi-row tabular" style="margin-bottom:14px;">
+            <div class="ct-card"><div class="ct-card-sub">누적 매출 (Revenue)</div><div id="ct-fin-rev" class="ct-kpi-val">$0</div></div>
+            <div class="ct-card"><div class="ct-card-sub">누적 영업이익 (이익률)</div><div id="ct-fin-op" class="ct-kpi-val">$0 (0.0%)</div></div>
+            <div class="ct-card">
+              <div class="ct-card-sub" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>현재 보유 현금 (Cash)</span>
+                <span id="ct-fin-liq-badge" class="badge badge-ok">안전</span>
+              </div>
+              <div id="ct-fin-cash" class="ct-kpi-val">$25,000</div>
+            </div>
+            <div class="ct-card"><div class="ct-card-sub">재고 묶인 자금 · CCC</div><div id="ct-fin-wc" class="ct-kpi-val ct-kpi-val-sm">$0 · 0일</div></div>
+            <div class="ct-card"><div class="ct-card-sub">손익분기 판매량 (BEP 임계점)</div><div id="ct-fin-bep" class="ct-kpi-val ct-kpi-val-sm">일 15 EA 이상</div></div>
+            <div class="ct-card"><div class="ct-card-sub">누적 이탈 기회손실 (참고)</div><div id="ct-fin-opp" class="ct-kpi-val">$0</div></div>
+          </div>
+
+          <div class="ct-detail-grid">
+            <div class="ct-card slider-group">
+              <div class="ct-card-title">기업 실데이터 재무 설정 (단가 · 고정비 · 결제)</div>
+              <div class="hint-note">우리 회사의 실제 판매가, 원자재 원가, 고정비, 초기 현금, 결제 조건(DSO/DPO)을 입력해 실무 손익과 현금 고갈 여부를 점검합니다.</div>
+              <div class="fin-input-grid">
+                <label class="fin-field"><span>소비자 판매단가 ($/EA)</span><input id="ct-fin-price" class="fin-input tabular" type="number" min="1" max="10000" step="1" value="48" /></label>
+                <label class="fin-field"><span>원자재 매입단가 ($/EA)</span><input id="ct-fin-raw" class="fin-input tabular" type="number" min="0" max="5000" step="1" value="14" /></label>
+                <label class="fin-field"><span>일일 전사 고정비 ($/일)</span><input id="ct-fin-fixed" class="fin-input tabular" type="number" min="0" max="100000" step="10" value="420" /></label>
+                <label class="fin-field"><span>초기 가용 현금 ($)</span><input id="ct-fin-initcash" class="fin-input tabular" type="number" min="0" max="10000000" step="1000" value="25000" /></label>
+                <label class="fin-field"><span>구간 단위 운송비 ($/EA)</span><input id="ct-fin-trans" class="fin-input tabular" type="number" min="0" max="500" step="0.1" value="1.2" /></label>
+                <label class="fin-field"><span>수입 관세율 (%)</span><input id="ct-fin-tariff" class="fin-input tabular" type="number" min="0" max="100" step="1" value="0" /></label>
+                <label class="fin-field"><span>매출채권 회수일 (DSO, 일)</span><input id="ct-fin-ar" class="fin-input tabular" type="number" min="0" max="60" step="1" value="3" /></label>
+                <label class="fin-field"><span>매입채무 지급일 (DPO, 일)</span><input id="ct-fin-ap" class="fin-input tabular" type="number" min="0" max="60" step="1" value="2" /></label>
+              </div>
+              <button id="btn-fin-apply-reset" class="btn btn-primary" type="button" style="width:100%; margin-top:4px;">재무 조건 적용 후 0턴부터 재시작</button>
+              <div id="ct-fin-threshold-note" class="hint-note tabular" style="margin-top:4px;"></div>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:14px;">
+              <div class="ct-grid-2">
+                <div class="ct-card">
+                  <div class="ct-card-title">누적 매출 · 총비용(COGS+OPEX) · 영업이익 추이</div>
+                  <canvas id="chart-fin-pnl" class="chart-canvas"></canvas>
+                </div>
+                <div class="ct-card">
+                  <div class="ct-card-title">보유 현금 잔액 vs 재고 묶인 자금 ($0 파산선)</div>
+                  <canvas id="chart-fin-cash" class="chart-canvas"></canvas>
+                </div>
+              </div>
+              <div class="ct-card">
+                <div class="ct-card-title">통합 손익계산서 (P&amp;L) 및 현금흐름 요약표</div>
+                <div class="table-wrap">
+                  <table class="tabular">
+                    <thead>
+                      <tr>
+                        <th>회계 항목</th>
+                        <th class="num">직전 1일 (Turn)</th>
+                        <th class="num">누적 합계</th>
+                        <th>비고 / 구성</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ct-fin-table"></tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>

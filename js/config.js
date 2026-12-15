@@ -870,3 +870,68 @@ export const INDUSTRY_GUIDE_DATA = {
 export function getIndustryGuideData(modelId = DEFAULT_MODEL_ID) {
   return INDUSTRY_GUIDE_DATA[modelId] || INDUSTRY_GUIDE_DATA[DEFAULT_MODEL_ID];
 }
+
+// 기업 실무 재무·손익(P&L)·현금흐름(Cash Flow) 업종별 기본 파라미터
+export const DEFAULT_FINANCE_CONFIG = {
+  unitPrice: 48,          // 소비자 판매단가 ($/EA)
+  rawUnitCost: 14,        // 원자재 매입단가 ($/EA)
+  transportUnitCost: 1.2, // 구간별 변동 운송비 ($/EA)
+  transportFixedCost: 18, // 구간별 배차 고정비 ($/회)
+  dailyFixedOpex: 420,    // 전사 일일 고정비 (임대·설비감가·인프라, $/일)
+  initialCash: 25000,     // 초기 가용 현금 / 운전자본 ($)
+  arDays: 3,              // 매출채권 회수일 (DSO, 일)
+  apDays: 2,              // 매입채무 지급일 (DPO, 일)
+  tariffRate: 0           // 수입 관세율 (%)
+};
+
+export const INDUSTRY_FINANCE_PRESETS = {
+  traditional: { ...DEFAULT_FINANCE_CONFIG },
+  d2c: {
+    unitPrice: 54,
+    rawUnitCost: 15,
+    transportUnitCost: 1.4,
+    transportFixedCost: 22,
+    dailyFixedOpex: 540,
+    initialCash: 30000,
+    arDays: 1,
+    apDays: 3,
+    tariffRate: 0
+  },
+  coldchain: {
+    unitPrice: 36,
+    rawUnitCost: 12,
+    transportUnitCost: 1.5,
+    transportFixedCost: 24,
+    dailyFixedOpex: 480,
+    initialCash: 22000,
+    arDays: 1,
+    apDays: 2,
+    tariffRate: 0
+  },
+  b2b_mto: {
+    unitPrice: 145,
+    rawUnitCost: 48,
+    transportUnitCost: 2.2,
+    transportFixedCost: 35,
+    dailyFixedOpex: 1150,
+    initialCash: 65000,
+    arDays: 6,
+    apDays: 3,
+    tariffRate: 0
+  },
+  global_import: {
+    unitPrice: 62,
+    rawUnitCost: 16,
+    transportUnitCost: 1.6,
+    transportFixedCost: 28,
+    dailyFixedOpex: 500,
+    initialCash: 35000,
+    arDays: 3,
+    apDays: 1,
+    tariffRate: 12
+  }
+};
+
+export function getIndustryFinancePreset(modelId = DEFAULT_MODEL_ID) {
+  return { ...DEFAULT_FINANCE_CONFIG, ...(INDUSTRY_FINANCE_PRESETS[modelId] || {}) };
+}

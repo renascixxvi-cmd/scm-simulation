@@ -26,7 +26,9 @@ import {
   RAW,
   LEAD_TIME,
   HISTORY_LIMIT,
+  DEFAULT_MODEL_ID,
   getSupplyChainModel,
+  getIndustryFinancePreset,
   normalizeShiftHours
 } from '../config.js';
 import { getCustomerDemand, getScenarioMean, summarizeDemandStats, normalizeSeed, normalizeDemandCv } from './demand.js';
@@ -42,6 +44,11 @@ import {
   applyDcCenterTypePreset,
   applyColdchainSpoilage
 } from './warehouse.js';
+import {
+  createFinanceState,
+  stepFinanceTurn,
+  computeBepDailyUnits
+} from './finance.js';
 
 function emptyNodeMap(makeValue) {
   const map = {};
@@ -62,7 +69,8 @@ function createHistory() {
     ship: emptyNodeMap(() => []),
     facProd: [], facCapa: [], facRm: [], facWip: [],
     dcCross: [], retLost: [],
-    rawReq: [], rawShip: [], rawQueue: [], rawOO: []
+    rawReq: [], rawShip: [], rawQueue: [], rawOO: [],
+    finRev: [], finCost: [], finOpProfit: [], finCash: [], finInvVal: []
   };
 }
 
@@ -96,6 +104,8 @@ export const simState = {
   dcMetrics: { ...INITIAL_DC_METRICS },
   whMetrics: { ...INITIAL_WH_METRICS },
   retMetrics: { ...INITIAL_RET_METRICS },
+  finConfig: getIndustryFinancePreset(DEFAULT_MODEL_ID),
+  finance: createFinanceState(getIndustryFinancePreset(DEFAULT_MODEL_ID)),
   history: createHistory(),
   // history.demand(최근 40턴)와 별개로, 초기화 이후 전체 수요를 누적합니다.
   demandStats: { n: 0, sum: 0, sumSq: 0 },
@@ -239,6 +249,33 @@ export function setFactoryShiftHours(hours) {
   return simState.facMetrics.shiftHours;
 }
 
+export function updateFinanceConfig(patch = {}) {
+  const cfg = simState.finConfig;
+  const clampNum = (val, min, max, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  };
+  if (patch.unitPrice !== undefined) cfg.unitPrice = clampNum(patch.unitPrice, 1, 10000, cfg.unitPrice);
+  if (patch.rawUnitCost !== undefined) cfg.rawUnitCost = clampNum(patch.rawUnitCost, 0, 5000, cfg.rawUnitCost);
+  if (patch.transportUnitCost !== undefined) cfg.transportUnitCost = clampNum(patch.transportUnitCost, 0, 500, cfg.transportUnitCost);
+  if (patch.transportFixedCost !== undefined) cfg.transportFixedCost = clampNum(patch.transportFixedCost, 0, 5000, cfg.transportFixedCost);
+  if (patch.dailyFixedOpex !== undefined) cfg.dailyFixedOpex = clampNum(patch.dailyFixedOpex, 0, 100000, cfg.dailyFixedOpex);
+  if (patch.initialCash !== undefined) cfg.initialCash = clampNum(patch.initialCash, 0, 10000000, cfg.initialCash);
+  if (patch.arDays !== undefined) cfg.arDays = Math.round(clampNum(patch.arDays, 0, 60, cfg.arDays));
+  if (patch.apDays !== undefined) cfg.apDays = Math.round(clampNum(patch.apDays, 0, 60, cfg.apDays));
+  if (patch.tariffRate !== undefined) cfg.tariffRate = clampNum(patch.tariffRate, 0, 100, cfg.tariffRate);
+
+  if (simState.finance) {
+    simState.finance.bepDailyUnits = computeBepDailyUnits(cfg);
+    if (simState.turn === 0) {
+      simState.finance.cashBalance = cfg.initialCash;
+      simState.finance.minCashBalance = cfg.initialCash;
+    }
+  }
+  return cfg;
+}
+
 export function applySupplyChainModel(modelId) {
   const model = getSupplyChainModel(modelId);
   simState.modelId = model.id;
@@ -253,6 +290,7 @@ export function applySupplyChainModel(modelId) {
   simState.facMetrics.shiftHours = normalizeShiftHours(
     (model.metrics && model.metrics.fac && model.metrics.fac.shiftHours) || INITIAL_FAC_METRICS.shiftHours
   );
+  simState.finConfig = getIndustryFinancePreset(model.id);
 
   simState.posSharing = Boolean(model.run && model.run.posSharing);
   simState.facMetrics.processOpen = Boolean(model.run && model.run.processOpen);
@@ -358,6 +396,8 @@ export function initSim(preserveSettings = true) {
   simState.retMetrics.lastLostSales = 0;
   simState.retMetrics.lostSalesAcc = 0;
   simState.retMetrics.lostSalesCostAcc = 0;
+
+  simState.finance = createFinanceState(simState.finConfig);
 
   simState.history = createHistory();
 
@@ -534,6 +574,8 @@ export function advanceTurn() {
   dc.backlog = dcNeed - dcTotalShip;
   dc.lastShipped = dcTotalShip;
   dc.fulfilledAcc += Math.min(whOrder, dcTotalShip);
+  let turnWhOpsCost = 0;
+  let turnSpoilageCost = 0;
   if (simState.dcMetrics.warehouseOpsOpen) {
     const extraWhCost = evaluateStorageAndDockCosts(
       simState.dcMetrics,
@@ -541,6 +583,7 @@ export function advanceTurn() {
       effectiveDcArr,
       dcTotalShip
     );
+    turnWhOpsCost += unload.demurrageCost + extraWhCost;
     dc.costAcc += unload.demurrageCost + extraWhCost;
   } else {
     simState.dcMetrics.lastOverflow = 0;
@@ -550,6 +593,7 @@ export function advanceTurn() {
     if (spoil.spoiled > 0) {
       dc.oh = Math.max(0, dc.oh - spoil.spoiled);
       dc.costAcc += spoil.cost;
+      turnSpoilageCost += spoil.cost;
     }
   } else {
     simState.dcMetrics.lastSpoiled = 0;
@@ -561,6 +605,7 @@ export function advanceTurn() {
       const autoCost = 18;
       simState.dcMetrics.fcAutoCostAcc += autoCost;
       dc.costAcc += autoCost;
+      turnWhOpsCost += autoCost;
     }
   }
   const dcOutPipe = whBypassed ? 'WH_TO_RET' : 'DC_TO_WH';
@@ -591,6 +636,7 @@ export function advanceTurn() {
   // 공정 오픈 모드가 꺼져 있으면 아래 블랙박스 식을 그대로 씁니다.
   // 켜져 있으면 포장 양품만 완제품이 되고, 수요 난수는 소비하지 않습니다.
   let actualProd;
+  let turnMfgCost = 0;
   if (fm.processOpen) {
     if (typeof simState.processRng !== 'function') {
       simState.processRng = mulberry32(deriveProcessSeed(simState.seed));
@@ -601,6 +647,7 @@ export function advanceTurn() {
     if (lineCost > 0) {
       fm.processCostAcc += lineCost;
       fac.costAcc += lineCost;
+      turnMfgCost += lineCost;
     }
   } else {
     const capaBound = Math.min(prodReq, fm.effCapa);
@@ -631,10 +678,12 @@ export function advanceTurn() {
     const otCost = FACTORY.overtimeFixedCost + actualProd * FACTORY.overtimeUnitCost;
     fm.overtimeCostAcc += otCost;
     fac.costAcc += otCost;
+    turnMfgCost += otCost;
   }
   if (fm.smedEnabled) {
     fm.smedCostAcc = (fm.smedCostAcc || 0) + OEE.smedCostPerTurn;
     fac.costAcc += OEE.smedCostPerTurn;
+    turnMfgCost += OEE.smedCostPerTurn;
   }
 
   // 원자재 발주. 보유는 완제품 oh가 아니라 원자재 rmStock입니다.
@@ -684,15 +733,37 @@ export function advanceTurn() {
   rtm.utilPct = effRawCapa > 0 ? Math.min(100, Math.round((rawDispatched / effRawCapa) * 100)) : 0;
 
   let rawShipLT = sup.plannedLT + rtm.customsLT + (simState.disruption ? DISRUPTION.rawExtraLt : 0);
+  let turnExpediteCost = 0;
   if (rtm.expedite) {
     rawShipLT = RAW.expediteLt;
     if (rawDispatched > 0) {
-      rtm.expediteCostAcc += RAW.expediteFixedCost + rawDispatched * RAW.expediteUnitCost;
+      turnExpediteCost = RAW.expediteFixedCost + rawDispatched * RAW.expediteUnitCost;
+      rtm.expediteCostAcc += turnExpediteCost;
     }
   }
   dispatchPacket('RAW_IN', rawDispatched, t, rawShipLT);
 
   addInventoryCosts(simState);
+
+  let turnHoldCost = 0;
+  let turnBoPenalty = 0;
+  NODE_IDS.forEach((id) => {
+    const node = simState.nodes[id];
+    turnHoldCost += node.oh * node.holdCost;
+    turnBoPenalty += node.backlog * node.boCost;
+  });
+  stepFinanceTurn(simState, {
+    unitsSold: ret.lastShipped,
+    rawPurchased: rawDispatched,
+    mfgCost: turnMfgCost,
+    spoilageCost: turnSpoilageCost,
+    holdCost: turnHoldCost,
+    boPenalty: turnBoPenalty,
+    whOpsCost: turnWhOpsCost,
+    expediteCost: turnExpediteCost,
+    lostSalesOpp: lostSalesCost(lostNow),
+    legShipments: [rawDispatched, supShip, facShip, dcTotalShip, whBypassed ? 0 : wh.lastShipped]
+  });
 
   const history = simState.history;
   history.turns.push(t);
@@ -715,6 +786,11 @@ export function advanceTurn() {
   history.rawShip.push(rtm.lastDispatched);
   history.rawQueue.push(rtm.pendingQueue);
   history.rawOO.push(getPipeSum('RAW_IN'));
+  history.finRev.push(Math.round(simState.finance.revenueAcc));
+  history.finCost.push(Math.round(simState.finance.cogsAcc + simState.finance.opexAcc));
+  history.finOpProfit.push(Math.round(simState.finance.operatingProfitAcc));
+  history.finCash.push(Math.round(simState.finance.cashBalance));
+  history.finInvVal.push(Math.round(simState.finance.inventoryValue));
 
   if (history.turns.length > HISTORY_LIMIT) {
     history.turns.shift();
@@ -736,5 +812,10 @@ export function advanceTurn() {
     history.rawShip.shift();
     history.rawQueue.shift();
     history.rawOO.shift();
+    history.finRev.shift();
+    history.finCost.shift();
+    history.finOpProfit.shift();
+    history.finCash.shift();
+    history.finInvVal.shift();
   }
 }

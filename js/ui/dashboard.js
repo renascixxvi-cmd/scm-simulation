@@ -987,6 +987,87 @@ function syncControlTowerUI(fillRate, supBwe) {
     setChecked('ct-ret-chk-oo', ret.trackOO);
     setText('ct-ret-pipe',
       `오프라인 매장 비중 ${100 - rm.onlineShare}% / 온라인 드론·직배송 ${rm.onlineShare}%  |  입고 파이프라인: ${formatPipelineSummary('WH_TO_RET')}`);
+
+  } else if (sub === 'FINANCE') {
+    const fin = simState.finance;
+    const cfg = simState.finConfig;
+    const fmtUsd = (v) => {
+      const n = Math.round(Number(v) || 0);
+      return n < 0 ? `-$${Math.abs(n).toLocaleString()}` : `$${n.toLocaleString()}`;
+    };
+    const marginPct = fin.revenueAcc > 0
+      ? ((fin.operatingProfitAcc / fin.revenueAcc) * 100).toFixed(1)
+      : '0.0';
+    setText('ct-fin-rev', fmtUsd(fin.revenueAcc));
+    setText('ct-fin-op', `${fmtUsd(fin.operatingProfitAcc)} (${marginPct}%)`);
+    const opEl = getEl('ct-fin-op');
+    if (opEl) opEl.style.color = fin.operatingProfitAcc < 0 ? '#dc2626' : '#059669';
+
+    setText('ct-fin-cash', fmtUsd(fin.cashBalance));
+    const cashEl = getEl('ct-fin-cash');
+    if (cashEl) cashEl.style.color = fin.cashBalance < 0 ? '#dc2626' : (fin.cashBalance < cfg.initialCash * 0.25 ? '#d97706' : '#0f172a');
+
+    const liqBadge = getEl('ct-fin-liq-badge');
+    if (liqBadge) {
+      if (fin.isBankrupt || fin.cashOutTurn !== null) {
+        liqBadge.className = 'badge badge-danger';
+        liqBadge.textContent = fin.cashOutTurn ? `현금 고갈 (Day ${fin.cashOutTurn})` : '현금 고갈';
+      } else if (fin.cashBalance < cfg.initialCash * 0.25) {
+        liqBadge.className = 'badge badge-warn';
+        liqBadge.textContent = '유동성 주의';
+      } else {
+        liqBadge.className = 'badge badge-ok';
+        liqBadge.textContent = '안전';
+      }
+    }
+    setText('ct-fin-wc', `${fmtUsd(fin.inventoryValue)} · ${fin.cccDays}일`);
+    setText('ct-fin-bep', `일 ${fin.bepDailyUnits} EA 이상`);
+    setText('ct-fin-opp', fmtUsd(fin.lostSalesOppAcc));
+
+    const syncFinInput = (id, val) => {
+      const el = getEl(id);
+      if (el && document.activeElement !== el && String(el.value) !== String(val)) {
+        el.value = String(val);
+      }
+    };
+    syncFinInput('ct-fin-price', cfg.unitPrice);
+    syncFinInput('ct-fin-raw', cfg.rawUnitCost);
+    syncFinInput('ct-fin-fixed', cfg.dailyFixedOpex);
+    syncFinInput('ct-fin-initcash', cfg.initialCash);
+    syncFinInput('ct-fin-trans', cfg.transportUnitCost);
+    syncFinInput('ct-fin-tariff', cfg.tariffRate);
+    syncFinInput('ct-fin-ar', cfg.arDays);
+    syncFinInput('ct-fin-ap', cfg.apDays);
+
+    setText(
+      'ct-fin-threshold-note',
+      `최저 보유 현금: ${fmtUsd(fin.minCashBalance)} · 미회수 매출채권(AR): ${fmtUsd(fin.arOutstanding)} · 미지급 매입채무(AP): ${fmtUsd(fin.apOutstanding)}`
+    );
+
+    const tbl = getEl('ct-fin-table');
+    if (tbl) {
+      const L = fin.last;
+      const rows = [
+        ['매출액 (Revenue)', fmtUsd(L.revenue), fmtUsd(fin.revenueAcc), `소매 판매 × $${cfg.unitPrice}/EA`],
+        ['(-) 원재료 매출원가', fmtUsd(-L.rawCogs), fmtUsd(-fin.rawMatCostAcc), `매입단가 $${cfg.rawUnitCost} (관세 ${cfg.tariffRate}%)`],
+        ['(-) 제조·공정 변동비', fmtUsd(-L.mfgCost), fmtUsd(-fin.mfgCostAcc), '공정 인건비 · 수리비 · 특근 · SMED'],
+        ['(-) 물류 구간 운송비', fmtUsd(-L.transportCost), fmtUsd(-fin.transportCostAcc), `배차 $${cfg.transportFixedCost}/회 + $${cfg.transportUnitCost}/EA`],
+        ['(-) 신선 폐기 손실', fmtUsd(-L.spoilageCost), fmtUsd(-fin.spoilageCostAcc), '콜드체인 체류 폐기'],
+        ['= 매출총이익 (Gross Profit)', fmtUsd(L.grossProfit), fmtUsd(fin.grossProfitAcc), '매출 − 매출원가(COGS)', true],
+        ['(-) 일일 전사 고정비', fmtUsd(-L.fixedOpex), fmtUsd(-fin.fixedOpexAcc), `임대·감가·인프라 $${cfg.dailyFixedOpex}/일`],
+        ['(-) 재고 보유 · 미납 · 하역 · 특송비', fmtUsd(-(L.holdCost + L.boPenalty + L.whOpsCost + L.expediteCost)), fmtUsd(-(fin.holdCostAcc + fin.boPenaltyAcc + fin.whOpsCostAcc + fin.expediteCostAcc)), '보관비 + 미납페널티 + 하역/체선 + 특송'],
+        ['= 영업이익 (Operating Profit)', fmtUsd(L.operatingProfit), fmtUsd(fin.operatingProfitAcc), `영업이익률 ${marginPct}%`, true],
+        ['(현금흐름) 순현금 유입/유출', fmtUsd(L.netCashFlow), fmtUsd(fin.cashBalance - cfg.initialCash), `유입 ${fmtUsd(L.cashInflow)} / 유출 ${fmtUsd(L.cashOutflow)} (DSO ${cfg.arDays}일 · DPO ${cfg.apDays}일)`]
+      ];
+      tbl.innerHTML = rows.map(([name, dayVal, accVal, note, bold]) => `
+        <tr${bold ? ' style="background:#f8fafc; font-weight:700;"' : ''}>
+          <td>${name}</td>
+          <td class="num">${dayVal}</td>
+          <td class="num">${accVal}</td>
+          <td class="hint-note">${note}</td>
+        </tr>
+      `).join('');
+    }
   }
 
   redrawVisibleCharts();
