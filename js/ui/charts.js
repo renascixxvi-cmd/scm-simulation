@@ -274,6 +274,83 @@ export function drawKingmanCurveChart(canvasId, info) {
   ctx.fillText(`현재 u=${info.current.uPct}% → Wq≈${info.current.wqMin}분 (${info.bottleneckName})`, pad.l, 13);
 }
 
+export function drawCashFlowChart(canvasId, cashData, invData, labels) {
+  const prep = prepareCanvas(canvasId, 420, 220);
+  if (!prep) return;
+  const { ctx, w, h } = prep;
+  const pad = { l: 52, r: 16, t: 24, b: 24 };
+  const pw = w - pad.l - pad.r;
+  const ph = h - pad.t - pad.b;
+
+  // Legend
+  ctx.textAlign = 'left';
+  ctx.font = '11px sans-serif';
+  ctx.fillStyle = '#10b981'; ctx.fillRect(pad.l, 7, 10, 3);
+  ctx.fillStyle = '#334155'; ctx.fillText('보유 현금', pad.l + 14, 12);
+  ctx.fillStyle = '#f59e0b'; ctx.fillRect(pad.l + 82, 7, 10, 3);
+  ctx.fillStyle = '#334155'; ctx.fillText('재고 묶인 자금', pad.l + 96, 12);
+  ctx.fillStyle = '#dc2626'; ctx.fillRect(pad.l + 190, 7, 10, 2);
+  ctx.fillStyle = '#dc2626'; ctx.fillText('$0 파산선', pad.l + 204, 12);
+
+  const n = labels.length;
+  if (n < 2) {
+    ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+    ctx.fillText('시뮬레이션을 진행하면 현금흐름 곡선이 표시됩니다.', w * 0.5, h * 0.55);
+    return;
+  }
+
+  let minVal = 0;
+  let maxVal = 1000;
+  for (let i = 0; i < n; i += 1) {
+    const c = cashData[i] || 0;
+    const inv = invData[i] || 0;
+    if (c < minVal) minVal = c;
+    if (c > maxVal) maxVal = c;
+    if (inv > maxVal) maxVal = inv;
+  }
+  const padSpan = Math.max(500, (maxVal - minVal) * 0.12);
+  maxVal = Math.ceil((maxVal + padSpan) / 500) * 500;
+  minVal = minVal < 0 ? Math.floor((minVal - padSpan) / 500) * 500 : 0;
+  const span = Math.max(1, maxVal - minVal);
+  const yOf = (v) => pad.t + ph - ((v - minVal) / span) * ph;
+
+  // Grid
+  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#64748b'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i += 1) {
+    const val = minVal + (span * i) / 4;
+    const y = yOf(val);
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillText(`$${Math.round(val).toLocaleString()}`, pad.l - 5, y + 3);
+  }
+
+  // Zero (Bankruptcy) line + red tint below 0
+  const zeroY = yOf(0);
+  if (minVal < 0) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.08)';
+    ctx.fillRect(pad.l, zeroY, pw, pad.t + ph - zeroY);
+  }
+  ctx.save();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(pad.l, zeroY); ctx.lineTo(w - pad.r, zeroY); ctx.stroke();
+  ctx.restore();
+
+  const drawSeries = (arr, color, width) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      const x = pad.l + (i / (n - 1)) * pw;
+      const y = yOf(arr[i] || 0);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  drawSeries(invData, '#f59e0b', 1.8);
+  drawSeries(cashData, '#10b981', 2.4);
+}
+
 // =========================================================================
 
 export function redrawVisibleCharts() {
@@ -289,6 +366,13 @@ export function redrawVisibleCharts() {
       { label: '공장 발주', data: H.orders.FACTORY, color: '#2563eb' },
       { label: '1차공급자', data: H.orders.SUPPLIER, color: '#7c3aed' }
     ], H.turns);
+  } else if (sub === 'FINANCE') {
+    drawLineChart('chart-fin-pnl', [
+      { label: '누적 매출', data: H.finRev || [], color: '#2563eb', width: 2.2 },
+      { label: '누적 총비용', data: H.finCost || [], color: '#ef4444', width: 1.8 },
+      { label: '누적 영업이익', data: H.finOpProfit || [], color: '#10b981', width: 2.4 }
+    ], H.turns);
+    drawCashFlowChart('chart-fin-cash', H.finCash || [], H.finInvVal || [], H.turns);
   } else if (sub === 'RAW_TERMINAL') {
     drawLineChart('chart-raw-flow', [
       { label: '공급자 발주요청', data: H.rawReq, color: '#7c3aed' },

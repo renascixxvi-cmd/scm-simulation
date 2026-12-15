@@ -1,7 +1,7 @@
 // 헤더, 인스펙터, 세부 탭의 입력. 발주·리셋은 commitTurn / initSim으로 엔진에 넘깁니다.
 
 import { getSupplyChainModel, FACTORY_SHIFTS } from '../config.js';
-import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, setFactoryShiftHours, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
+import { simState, initSim, syncFactoryDerived, syncWarehouseDerived, applyDcCenterType, setFactoryShiftHours, updateFinanceConfig, applySupplyChainModel, isNodeBypassed, setWholesalerBypass } from '../engine/simulation.js';
 import { normalizeSeed, normalizeDemandCv } from '../engine/demand.js';
 import { sceneRef } from './sceneRef.js';
 import { uiCache, getEl, setText, showToast } from './dom.js';
@@ -456,6 +456,41 @@ export function bindEvents(commitTurn) {
   getEl('ct-ret-sld-ss').addEventListener('input', (e) => { simState.nodes.RETAILER.safetyStock = Number(e.target.value); syncAllUI(); });
   getEl('ct-ret-sld-batch').addEventListener('input', (e) => { simState.nodes.RETAILER.batchSize = Number(e.target.value); syncAllUI(); });
   getEl('ct-ret-chk-oo').addEventListener('change', (e) => { simState.nodes.RETAILER.trackOO = e.target.checked; syncAllUI(); });
+
+  // Finance (P&L & Cash Flow) company parameter inputs
+  const finBindings = [
+    ['ct-fin-price', 'unitPrice'],
+    ['ct-fin-raw', 'rawUnitCost'],
+    ['ct-fin-fixed', 'dailyFixedOpex'],
+    ['ct-fin-initcash', 'initialCash'],
+    ['ct-fin-trans', 'transportUnitCost'],
+    ['ct-fin-tariff', 'tariffRate'],
+    ['ct-fin-ar', 'arDays'],
+    ['ct-fin-ap', 'apDays']
+  ];
+  finBindings.forEach(([id, key]) => {
+    const el = getEl(id);
+    if (!el) return;
+    el.addEventListener('change', (e) => {
+      updateFinanceConfig({ [key]: Number(e.target.value) });
+      syncAllUI();
+    });
+  });
+  const btnFinReset = getEl('btn-fin-apply-reset');
+  if (btnFinReset) {
+    btnFinReset.addEventListener('click', () => {
+      playClick();
+      finBindings.forEach(([id, key]) => {
+        const el = getEl(id);
+        if (el) updateFinanceConfig({ [key]: Number(el.value) });
+      });
+      initSim(true);
+      simState.turnProgress = 0;
+      if (sceneRef.current) sceneRef.current.syncTurnState(simState);
+      syncAllUI();
+      showToast(`기업 재무 조건 적용 후 초기화 (손익분기 일 ${simState.finance.bepDailyUnits} EA)`);
+    });
+  }
 
   window.addEventListener('resize', () => {
     if (sceneRef.current) sceneRef.current.handleResize();
