@@ -4,11 +4,19 @@ import { NODE_IDS } from '../config.js';
 import {
   simState,
   initSim,
+  applySupplyChainModel,
   applyDcCenterType,
   setWholesalerBypass,
+  updateFinanceConfig,
   syncFactoryDerived
 } from '../engine/simulation.js';
 import { runStressTestMatrix } from '../engine/stressTest.js';
+import {
+  COMPANY_BRIEF_EXAMPLES,
+  requestGeminiDesign,
+  parseCompanyBriefing,
+  buildAiLoopReport
+} from '../engine/aiAdvisor.js';
 import { sceneRef } from './sceneRef.js';
 import { getEl, setText, showToast } from './dom.js';
 import { drawStressHistChart, drawStressCrisisChart } from './charts.js';
@@ -182,4 +190,154 @@ export function initStressPanel(syncAllUI) {
     }
     failAndFallback();
   });
+
+  // Phase 3: AI Briefing Examples & AI Architect Verification Loop
+  const briefEl = getEl('txt-ai-brief');
+  const keyEl = getEl('inp-gemini-key');
+  const btnAiRun = getEl('btn-ai-loop-run');
+  const reportEl = getEl('ct-ai-report');
+
+  if (keyEl) {
+    try {
+      const savedKey = sessionStorage.getItem('scm_gemini_api_key');
+      if (savedKey) keyEl.value = savedKey;
+    } catch {
+      // Ignore storage errors
+    }
+    keyEl.addEventListener('change', () => {
+      try {
+        if (keyEl.value.trim()) sessionStorage.setItem('scm_gemini_api_key', keyEl.value.trim());
+        else sessionStorage.removeItem('scm_gemini_api_key');
+      } catch {
+        // Ignore
+      }
+    });
+  }
+
+  document.querySelectorAll('.ai-ex-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ex = COMPANY_BRIEF_EXAMPLES[btn.dataset.aiEx];
+      if (ex && briefEl) {
+        playClick();
+        briefEl.value = ex.text;
+        showToast(`예시 불러옴: ${ex.label}`);
+      }
+    });
+  });
+
+  if (btnAiRun && briefEl) {
+    btnAiRun.addEventListener('click', async () => {
+      if (isRunning) return;
+      const briefText = briefEl.value.trim() || COMPANY_BRIEF_EXAMPLES.cosmetics_d2c.text;
+      if (!briefEl.value.trim()) briefEl.value = briefText;
+      playClick();
+      isRunning = true;
+      btnAiRun.disabled = true;
+      btnRun.disabled = true;
+
+      if (reportEl) {
+        reportEl.classList.remove('hidden');
+        reportEl.innerHTML = '<div class="hint-note">🤖 파산 설계자 &amp; 공급망 설계자가 맞춤 위기·방어안을 구성하고 있습니다...</div>';
+      }
+
+      const apiKey = keyEl ? keyEl.value.trim() : '';
+      let design;
+      try {
+        design = await requestGeminiDesign(apiKey, briefText, simState.finConfig);
+      } catch (err) {
+        design = parseCompanyBriefing(briefText, simState.finConfig);
+        showToast(`Gemini 호출 실패(${err.message}) — 내장 로컬 설계자로 자동 전환했습니다`);
+      }
+
+      const horizonDays = selHorizon ? Number(selHorizon.value) : 90;
+      const payload = {
+        modelId: design.modelId,
+        finConfig: design.finConfig,
+        baseDemandOverride: design.baseDemand,
+        customCrises: design.customCrises,
+        customStrategies: design.customStrategies,
+        horizonDays,
+        baseSeed: simState.seed || 20261216
+      };
+
+      const finishAi = (result) => {
+        isRunning = false;
+        btnAiRun.disabled = false;
+        btnRun.disabled = false;
+        if (statusEl) {
+          statusEl.textContent = `AI 검증 완료: ${result.meta.strategyCount}개 맞춤 방어 × ${result.meta.crisisCount}개 맞춤 위기 = ${result.meta.totalRuns}개 공급망 (${result.meta.horizonDays}일)`;
+        }
+        playSuccess();
+        renderStressResult(result, applyWinningStrategy);
+
+        const report = buildAiLoopReport(design, result);
+        if (reportEl) {
+          const badgeCls = report.verdict.level === 'ok'
+            ? 'badge-ok'
+            : (report.verdict.level === 'warn' ? 'badge-warn' : 'badge-danger');
+          const bestHtml = report.bestDefense
+            ? `<div class="ai-report-best">
+                 <span><strong>추천 최강 방어안:</strong> ${report.bestDefense.label} (생존율 ${report.bestDefense.survivalPct}% · P50 이익 ${fmtUsd(report.bestDefense.profitP50)})</span>
+                 <button id="btn-ai-apply-all" type="button" class="btn btn-sm btn-primary">재무 조건 + 최강 방어안 즉시 적용</button>
+               </div>`
+            : '';
+          reportEl.classList.remove('hidden');
+          reportEl.innerHTML = `
+            <div class="ai-report-head">
+              <div>
+                <span class="badge ${badgeCls}">${report.verdict.title}</span>
+                <strong style="margin-left:6px; font-size:13px;">${report.sourceLabel}</strong>
+              </div>
+              <span class="hint-note tabular">업종: ${design.modelId} · 판매가 $${design.finConfig.unitPrice} · 원가 $${design.finConfig.rawUnitCost} · 고정비 $${design.finConfig.dailyFixedOpex}/일 · 초기현금 $${design.finConfig.initialCash.toLocaleString()}</span>
+            </div>
+            <p class="ai-report-desc">${report.architectNote} ${report.verdict.desc}</p>
+            ${bestHtml}
+          `;
+          const applyAllBtn = getEl('btn-ai-apply-all');
+          if (applyAllBtn && report.bestDefense) {
+            applyAllBtn.addEventListener('click', () => {
+              applySupplyChainModel(design.modelId);
+              simState.baseDemand = design.baseDemand;
+              updateFinanceConfig(design.finConfig);
+              applyWinningStrategy(report.bestDefense.strategy);
+            });
+          }
+        }
+      };
+
+      const runFallback = () => {
+        try {
+          finishAi(runStressTestMatrix(payload));
+        } catch (err) {
+          isRunning = false;
+          btnAiRun.disabled = false;
+          btnRun.disabled = false;
+          if (reportEl) reportEl.innerHTML = `<div class="hint-note" style="color:#dc2626;">검증 오류: ${err.message}</div>`;
+        }
+      };
+
+      if (typeof Worker !== 'undefined') {
+        try {
+          if (activeWorker) activeWorker.terminate();
+          activeWorker = new Worker(new URL('../engine/stressWorker.js', import.meta.url), { type: 'module' });
+          activeWorker.onmessage = (ev) => {
+            const msg = ev.data || {};
+            if (msg.type === 'progress' && statusEl) {
+              statusEl.textContent = `AI 맞춤 시나리오 코드 검증 중... ${msg.done} / ${msg.total}`;
+            } else if (msg.type === 'done') {
+              finishAi(msg.result);
+            } else if (msg.type === 'error') {
+              runFallback();
+            }
+          };
+          activeWorker.onerror = () => runFallback();
+          activeWorker.postMessage(payload);
+          return;
+        } catch {
+          // Fall through
+        }
+      }
+      runFallback();
+    });
+  }
 }

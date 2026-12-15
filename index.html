@@ -978,6 +978,30 @@
 
         <!-- STRESS TEST ('만 개의 공급망' VERIFICATION LOOP) SUB-TAB -->
         <div id="ct-pane-STRESS" class="ct-subpane hidden">
+          <!-- Phase 3: AI Architect Briefing Loop -->
+          <div class="ct-card ai-loop-card" style="margin-bottom:14px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+              <div>
+                <div class="ct-card-title" style="margin-bottom:2px;">🤖 AI ‘파산 설계자 × 공급망 설계자’ 자연어 브리핑 루프</div>
+                <div class="ct-card-sub" style="margin-bottom:0;">우리 회사 상황을 자연어로 입력하면 AI가 맞춤 위기·방어안을 설계하고, 실제 숫자는 코드 엔진이 100% 검증해 현장 임계점 리포트를 생성합니다.</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm ai-ex-btn" data-ai-ex="cosmetics_d2c">예시① 화장품 D2C</button>
+                <button type="button" class="btn btn-sm ai-ex-btn" data-ai-ex="fresh_coldchain">예시② 신선 새벽배송</button>
+                <button type="button" class="btn btn-sm ai-ex-btn" data-ai-ex="auto_tier1">예시③ 정밀부품 B2B</button>
+              </div>
+            </div>
+            <textarea id="txt-ai-brief" class="ai-brief-input" rows="3" placeholder="예: 온라인 직배송 화장품 브랜드입니다. 판매가 52달러, 원재료 15달러, 일 고정비 580달러, 초기 현금 24,000달러, 대금 회수 2일. 프로모션 피크와 해외 통관 지연이 걱정됩니다."></textarea>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:8px;">
+              <label class="ai-key-wrap" title="선택 사항: 본인 Gemini API 키를 넣으면 실시간 Gemini 2.5 Flash가 위기·방어안을 설계합니다. 키는 브라우저 세션에만 임시 보관됩니다.">
+                <span>Gemini API Key (선택)</span>
+                <input id="inp-gemini-key" class="fin-input" type="password" placeholder="비워두면 내장 로컬 설계자로 즉시 실행" autocomplete="off" style="width:240px;" />
+              </label>
+              <button id="btn-ai-loop-run" class="btn btn-primary" type="button">🤖 AI 설계 → 코드 전수 검증 실행</button>
+            </div>
+            <div id="ct-ai-report" class="ai-report-box hidden" style="margin-top:10px;"></div>
+          </div>
+
           <div class="ct-card" style="margin-bottom:14px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
               <div>

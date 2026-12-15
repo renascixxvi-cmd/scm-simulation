@@ -159,15 +159,22 @@ export function runStressTestMatrix({
   scale = 'fast',
   horizonDays = 90,
   baseSeed = 20261216,
+  baseDemandOverride = null,
+  customCrises = null,
+  customStrategies = null,
   onProgress = null
 } = {}) {
   const saved = captureMutableSnapshot();
   const safeHorizon = Math.max(15, Math.min(365, Math.round(Number(horizonDays) || 90)));
   const baseFin = { ...(finConfig || simState.finConfig) };
-  const baseDemandOrig = Math.max(10, Number(saved.baseDemand) || 40);
+  const baseDemandOrig = Math.max(10, Number(baseDemandOverride) || Number(saved.baseDemand) || 40);
 
-  const strategies = buildDefenseStrategies(scale);
-  const crises = CRISIS_SCENARIOS;
+  const strategies = Array.isArray(customStrategies) && customStrategies.length
+    ? customStrategies
+    : buildDefenseStrategies(scale);
+  const crises = Array.isArray(customCrises) && customCrises.length
+    ? customCrises
+    : CRISIS_SCENARIOS;
   const totalRuns = strategies.length * crises.length;
 
   const allProfits = [];
