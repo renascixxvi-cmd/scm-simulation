@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>중소 제조공장 손익·생존 리허설 | Factory Profit &amp; Survival Studio</title>
+  <link rel="stylesheet" href="factory.css" />
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="fac-header">
+    <div class="fac-brand-wrap">
+      <div class="fac-brand-badge">🏭</div>
+      <div>
+        <h1 class="fac-brand-title">중소 제조공장 손익·생존 리허설</h1>
+        <p class="fac-brand-sub">교대제 · 원가 · 설비 가동률(OEE) · 납기 · 현금흐름(DSO) 전수 검증 도구</p>
+      </div>
+    </div>
+    <div class="fac-header-actions">
+      <button id="btn-export-csv" class="btn" type="button">📥 CSV 보고서</button>
+      <a class="fac-nav-link" href="../index.html">🎓 3D 공급망 학습실로 이동 ↗</a>
+    </div>
+  </header>
+
+  <div class="fac-shell">
+    <!-- LEFT SIDEBAR: FACTORY INPUTS -->
+    <aside class="fac-sidebar">
+      <div>
+        <h2 class="sb-section-title">1. 공장 업종 프리셋</h2>
+        <div id="preset-list" class="preset-grid"></div>
+      </div>
+
+      <div class="input-group">
+        <h2 class="sb-section-title">2. 수익 · 원가 · 고정비</h2>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-price">납품단가 <span class="unit">(원/EA)</span></label>
+            <input id="inp-price" type="number" min="100" step="500" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-material">원재료비 <span class="unit">(원/EA)</span></label>
+            <input id="inp-material" type="number" min="0" step="500" class="tabular" />
+          </div>
+        </div>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-order">일 평균 수주 <span class="unit">(EA/영업일)</span></label>
+            <input id="inp-order" type="number" min="1" step="10" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-fixed">월 고정비 <span class="unit">(만원/월)</span></label>
+            <input id="inp-fixed" type="number" min="0" step="100" class="tabular" />
+          </div>
+        </div>
+      </div>
+
+      <div class="input-group">
+        <h2 class="sb-section-title">3. 교대제 · 설비 · 납기</h2>
+        <div class="field">
+          <label>공장 교대제 <span class="unit">(일 가동시간)</span></label>
+          <div id="shift-seg" class="shift-seg">
+            <button type="button" class="shift-btn" data-shift="8">1교대 (8h)</button>
+            <button type="button" class="shift-btn" data-shift="16">2교대 (16h)</button>
+            <button type="button" class="shift-btn" data-shift="24">3교대 (24h)</button>
+          </div>
+        </div>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-hourly">시간당 능력 <span class="unit">(EA/시간)</span></label>
+            <input id="inp-hourly" type="number" min="1" step="1" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-oee">설비 OEE <span class="unit">(%)</span></label>
+            <input id="inp-oee" type="number" min="25" max="98" step="1" class="tabular" />
+          </div>
+        </div>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-defect">불량률 <span class="unit">(%)</span></label>
+            <input id="inp-defect" type="number" min="0" max="35" step="0.5" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-labor">1교대 인건비 <span class="unit">(만원/일)</span></label>
+            <input id="inp-labor" type="number" min="0" step="5" class="tabular" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="inp-penalty">납기지연 패널티 · 긴급 외주비 <span class="unit">(원/EA)</span></label>
+          <input id="inp-penalty" type="number" min="0" step="500" class="tabular" />
+        </div>
+      </div>
+
+      <div class="input-group">
+        <h2 class="sb-section-title">4. 현금흐름 · 운전자본</h2>
+        <div class="field">
+          <label for="inp-cash">초기 보유 현금 / 운전자본 <span class="unit">(만원)</span></label>
+          <input id="inp-cash" type="number" min="0" step="500" class="tabular" />
+        </div>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-dso">대금 회수일 DSO <span class="unit">(일)</span></label>
+            <input id="inp-dso" type="number" min="0" max="120" step="5" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-dpo">자재 지급일 DPO <span class="unit">(일)</span></label>
+            <input id="inp-dpo" type="number" min="0" max="120" step="5" class="tabular" />
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input id="chk-newline" type="checkbox" />
+          <span>신규 라인/신규 계약 모드 (기존 매출채권 유입 0원으로 가정)</span>
+        </label>
+      </div>
+    </aside>
+
+    <!-- RIGHT MAIN DASHBOARD -->
+    <main class="fac-main">
+      <!-- SECTION 1: LIVE P&L & CASH FLOW -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">1. 현재 공장 월간 손익(P&amp;L) · 90일 현금흐름 진단</h2>
+            <p class="card-sub">좌측 숫자를 바꾸는 즉시 영업이익, 손익분기(BEP), 교대제 효율과 흑자도산 위험을 계산합니다.</p>
+          </div>
+          <span id="badge-health" class="pill pill-ok">정상 운영</span>
+        </div>
+
+        <div id="kpi-grid" class="kpi-grid"></div>
+
+        <div class="split-2" style="margin-top: 16px;">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:13px;">90일 현금 잔액 &amp; 누적 영업이익 추이</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">파란선: 보유 현금 · 초록점선: 누적 영업이익 · 빨간선: 0원(부도선)</span>
+            </div>
+            <div id="chart-cashflow" class="svg-chart-wrap"></div>
+          </div>
+
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <strong style="font-size:13px;">교대제(1·2·3교대) 즉시 손익 비교</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">클릭 시 해당 교대제로 전환</span>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>교대제</th>
+                  <th>일 능력</th>
+                  <th>충족률</th>
+                  <th>월 영업이익</th>
+                  <th>전환</th>
+                </tr>
+              </thead>
+              <tbody id="tbl-shifts"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 2: AI BANKRUPTCY ARCHITECT x FACTORY DEFENSE LOOP -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">2. AI 파산 설계자 × 공장 방어 리허설 (코드 100% 검증)</h2>
+            <p class="card-sub">위기 10종+ × 공장 방어안 18종 = 수백 개 조합의 90일 생존율과 최악의 10%(P10) 손익을 전수 검증합니다.</p>
+          </div>
+          <span id="stress-meta-badge" class="pill pill-indigo">대기 중</span>
+        </div>
+
+        <div class="ai-brief-box">
+          <div class="ai-examples">
+            <span style="font-size:12px; font-weight:800; color:#3730a3;">예시 불러오기:</span>
+            <button type="button" class="btn btn-sm" data-brief="auto_cnc">자동차 부품 CNC</button>
+            <button type="button" class="btn btn-sm" data-brief="cosmetics_oem">화장품 OEM</button>
+            <button type="button" class="btn btn-sm" data-brief="food_plant">식품·음료 공장</button>
+          </div>
+          <div class="field">
+            <textarea id="txt-brief" rows="2" placeholder="우리 공장 조건과 걱정되는 위기를 자연어로 입력하세요. (예: 납품단가 48,000원, 원재료 19,500원, DSO 45일인데 원가 급등과 결제 지연이 겹치면 버틸 수 있을까요?)"></textarea>
+          </div>
+          <div class="ai-controls-row">
+            <input id="inp-gemini-key" class="ai-key-input" type="password" autocomplete="off" placeholder="(선택) Gemini API 키 입력 시 맞춤 위기 3종 추가 설계" />
+            <button id="btn-test-key" class="btn btn-sm" type="button">키 테스트</button>
+            <span id="gemini-status" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">미입력 (내장 설계자 사용)</span>
+            <button id="btn-run-stress" class="btn btn-indigo" type="button" style="margin-left:auto;">🚀 리허설 전수 검증 실행</button>
+          </div>
+        </div>
+
+        <div id="stress-verdict" class="status-banner info" style="margin-top:14px;">
+          상단의 <strong>[🚀 리허설 전수 검증 실행]</strong>을 누르면 현재 공장 조건과 방어 전략 조합을 10종 이상의 위기에 대해 90일간 전수 검증합니다.
+        </div>
+
+        <div id="stress-results-wrap" class="hidden" style="margin-top:16px;">
+          <div id="stress-kpis" class="kpi-grid" style="margin-bottom:16px;"></div>
+
+          <div class="split-2">
+            <div>
+              <strong style="display:block; font-size:13px; margin-bottom:8px;">위기별 공장 생존율 (어느 위기에서 무너지는가?)</strong>
+              <div id="crisis-bars" class="crisis-bars"></div>
+            </div>
+            <div>
+              <strong style="display:block; font-size:13px; margin-bottom:8px;">90일 영업이익 분포 (P10 · 중앙값 · P90)</strong>
+              <div id="chart-hist" class="svg-chart-wrap"></div>
+            </div>
+          </div>
+
+          <div style="margin-top:18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <strong style="font-size:13.5px;">TOP 5 최강 공장 방어 전략 (생존율 · P10 수익 기준)</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">[공장에 적용] 클릭 시 좌측 조건에 즉시 반영</span>
+            </div>
+            <div style="overflow-x:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>순위</th>
+                    <th>방어 전략</th>
+                    <th>위기 생존율</th>
+                    <th>최악 10% (P10) 손익</th>
+                    <th>평균 90일 손익</th>
+                    <th>최저 현금</th>
+                    <th>적용</th>
+                  </tr>
+                </thead>
+                <tbody id="tbl-defenses"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 3: DECISION THRESHOLDS & FIELD CHECKLIST -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">3. 계약·증설 전 현장 확인 임계점 &amp; 실사 체크리스트</h2>
+            <p class="card-sub">“계약을 해라/말라”가 아니라, 대표와 공장장이 현장에서 반드시 확인해야 할 생존 임계 숫자를 제시합니다.</p>
+          </div>
+        </div>
+        <div id="threshold-grid" class="threshold-grid"></div>
+        <ul id="field-checklist" class="checklist"></ul>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="../js/factory/factoryApp.js"></script>
+</body>
+</html>
