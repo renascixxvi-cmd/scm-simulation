@@ -67,6 +67,9 @@ import {
 import {
   COMPANY_BRIEF_EXAMPLES,
   parseCompanyBriefing,
+  extractJsonFromGeminiResponse,
+  requestGeminiDesign,
+  testGeminiApiKey,
   buildAiLoopReport
 } from '../js/engine/aiAdvisor.js';
 import { captureSnapshot, buildHistoryCsv } from '../js/ui/snapshots.js';
@@ -610,4 +613,66 @@ test('aiAdvisor: parses natural-language company briefing and executes verified 
   assert.ok(['ok', 'warn', 'danger'].includes(report.verdict.level));
   assert.ok(report.bestDefense && report.bestDefense.label.length > 0);
   assert.ok(report.thresholds.bepDailyUnits > 0);
+});
+
+test('gemini client: strips thought parts & code fences, preserves null fields, and falls back across models', async () => {
+  // 1. Thought part + markdown code fence JSON extraction
+  const extracted = extractJsonFromGeminiResponse({
+    candidates: [{
+      content: {
+        parts: [
+          { thought: true, text: 'Let me think about the crises...' },
+          { text: '```json\n{"modelId":"d2c","baseDemand":50}\n```' }
+        ]
+      }
+    }]
+  });
+  assert.equal(extracted.modelId, 'd2c');
+  assert.equal(extracted.baseDemand, 50);
+
+  // 2. Model fallback (429 on 1st model -> 200 on 2nd model) + null field preservation
+  let calls = 0;
+  const mockFetch = async (url) => {
+    calls += 1;
+    if (calls === 1) {
+      return { ok: false, status: 429, json: async () => ({ error: { message: 'Quota exceeded' } }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{
+          content: {
+            parts: [
+              { thought: true, text: 'reasoning...' },
+              {
+                text: JSON.stringify({
+                  modelId: 'd2c',
+                  baseDemand: 55,
+                  finConfig: { unitPrice: 60, rawUnitCost: null, dailyFixedOpex: '' },
+                  architectNote: 'Gemini 맞춤 설계 완료',
+                  extraCrises: [{ id: 'c1', name: '해상 운임 폭등', scenario: 'spike', cv: 0.3, rawMult: 1.3, transMult: 1.4, tariffAdd: 10, arAdd: 3, disrupt: true, ltAdd: 2, demandMult: 0.9 }]
+                })
+              }
+            ]
+          }
+        }]
+      })
+    };
+  };
+
+  const gemDesign = await requestGeminiDesign('AIzaFakeTestKey', COMPANY_BRIEF_EXAMPLES.cosmetics_d2c.text, null, mockFetch);
+  assert.equal(calls, 2);
+  assert.equal(gemDesign.source, 'gemini-2.0-flash');
+  assert.equal(gemDesign.finConfig.unitPrice, 60);
+  assert.equal(gemDesign.finConfig.rawUnitCost, 15); // preserved from local parser instead of null
+  assert.equal(gemDesign.aiCrisesNames[0], '해상 운임 폭등');
+
+  const keyRes = await testGeminiApiKey('AIzaFakeTestKey', async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] })
+  }));
+  assert.equal(keyRes.ok, true);
+  assert.equal(keyRes.model, 'gemini-2.5-flash');
 });

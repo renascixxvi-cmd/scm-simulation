@@ -993,10 +993,14 @@
             </div>
             <textarea id="txt-ai-brief" class="ai-brief-input" rows="3" placeholder="예: 온라인 직배송 화장품 브랜드입니다. 판매가 52달러, 원재료 15달러, 일 고정비 580달러, 초기 현금 24,000달러, 대금 회수 2일. 프로모션 피크와 해외 통관 지연이 걱정됩니다."></textarea>
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:8px;">
-              <label class="ai-key-wrap" title="선택 사항: 본인 Gemini API 키를 넣으면 실시간 Gemini 2.5 Flash가 위기·방어안을 설계합니다. 키는 브라우저 세션에만 임시 보관됩니다.">
-                <span>Gemini API Key (선택)</span>
-                <input id="inp-gemini-key" class="fin-input" type="password" placeholder="비워두면 내장 로컬 설계자로 즉시 실행" autocomplete="off" style="width:240px;" />
-              </label>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <label class="ai-key-wrap" title="선택 사항: 본인 Gemini API 키를 넣으면 실시간 Gemini 모델이 위기·방어안을 설계합니다. 키는 브라우저 세션에만 임시 보관됩니다.">
+                  <span>Gemini API Key (선택)</span>
+                  <input id="inp-gemini-key" class="fin-input" type="password" placeholder="AIza... (비워두면 내장 로컬 설계자)" autocomplete="off" style="width:230px;" />
+                </label>
+                <button id="btn-gemini-test" class="btn btn-sm" type="button">키 테스트</button>
+                <span id="ct-gemini-status" class="hint-note">미입력 (로컬 설계자)</span>
+              </div>
               <button id="btn-ai-loop-run" class="btn btn-primary" type="button">🤖 AI 설계 → 코드 전수 검증 실행</button>
             </div>
             <div id="ct-ai-report" class="ai-report-box hidden" style="margin-top:10px;"></div>
