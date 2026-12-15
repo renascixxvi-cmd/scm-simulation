@@ -18,7 +18,11 @@ import {
   testGeminiApiKey
 } from './factoryAI.js';
 
+import { Factory3DTwin } from './factory3d.js';
+
 let currentConfig = normalizeFactoryConfig(FACTORY_PRESETS.auto_cnc);
+let activePreviewCrisisId = 'baseline';
+let factoryTwin = null;
 let lastStressResult = null;
 let lastDesignMeta = null;
 
@@ -71,6 +75,8 @@ function syncInputsFromConfig() {
   $('inp-dso').value = currentConfig.dsoDays;
   $('inp-dpo').value = currentConfig.dpoDays;
   $('chk-newline').checked = Boolean(currentConfig.newLineMode);
+  if ($('chk-line3')) $('chk-line3').checked = currentConfig.assemblyLines === 3;
+  if ($('chk-aoi')) $('chk-aoi').checked = Boolean(currentConfig.aoiUpgrade);
 
   document.querySelectorAll('#shift-seg .shift-btn').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.shift) === currentConfig.shiftHours);
@@ -93,7 +99,9 @@ function readConfigFromInputs() {
     initialCash: Number($('inp-cash').value) * 10000,
     dsoDays: Number($('inp-dso').value),
     dpoDays: Number($('inp-dpo').value),
-    newLineMode: $('chk-newline').checked
+    newLineMode: $('chk-newline').checked,
+    assemblyLines: $('chk-line3')?.checked ? 3 : 2,
+    aoiUpgrade: Boolean($('chk-aoi')?.checked)
   });
 }
 
@@ -185,10 +193,89 @@ function renderHistogramSvg(bins, p10, median, p90) {
   `;
 }
 
+function renderDecisionCliffSvg(cliff) {
+  const wrap = $('chart-cliff');
+  if (!wrap || !cliff || !cliff.orderSweep?.length) return;
+  const pts = cliff.orderSweep;
+  const W = 460;
+  const H = 165;
+  const pad = { t: 16, r: 16, b: 30, l: 74 };
+  const innerW = W - pad.l - pad.r;
+  const innerH = H - pad.t - pad.b;
+
+  const vals = [0];
+  pts.forEach((p) => vals.push(p.normalMinCash, p.stressMinCash));
+  let minV = Math.min(...vals);
+  let maxV = Math.max(...vals);
+  if (maxV - minV < 1000000) { maxV += 5000000; minV -= 5000000; }
+  const span = maxV - minV;
+
+  const xOf = (i) => pad.l + (i / Math.max(1, pts.length - 1)) * innerW;
+  const yOf = (v) => pad.t + ((maxV - v) / span) * innerH;
+  const zeroY = yOf(0);
+
+  const normPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.normalMinCash).toFixed(1)}`).join(' ');
+  const stressPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(p.stressMinCash).toFixed(1)}`).join(' ');
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block;">
+      <rect x="${pad.l}" y="${zeroY.toFixed(1)}" width="${innerW}" height="${Math.max(0, pad.t + innerH - zeroY).toFixed(1)}" fill="#fef2f2" opacity="0.7" />
+      <line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${W - pad.r}" y2="${zeroY.toFixed(1)}" stroke="#dc2626" stroke-width="1.3" stroke-dasharray="4 3" />
+      <text x="${pad.l - 6}" y="${(yOf(maxV) + 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#64748b">${escapeHtml(formatKrwMan(maxV))}</text>
+      <text x="${pad.l - 6}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="800" fill="#dc2626">0원 절벽</text>
+      <text x="${pad.l - 6}" y="${(yOf(minV) + 3).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#64748b">${escapeHtml(formatKrwMan(minV))}</text>
+      <path d="${normPath}" fill="none" stroke="#2563eb" stroke-width="2.2" />
+      <path d="${stressPath}" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="5 3" />
+      <text x="${pad.l}" y="${H - 10}" font-size="9.5" fill="#475569">${pts[0].dailyOrder}EA/일</text>
+      <text x="${pad.l + innerW / 2}" y="${H - 10}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f172a">파란선: 정상 최저현금 · 주황점선: 복합위기 최저현금</text>
+      <text x="${W - pad.r}" y="${H - 10}" text-anchor="end" font-size="9.5" fill="#475569">${pts[pts.length - 1].dailyOrder}EA/일</text>
+    </svg>
+  `;
+}
+
 function renderAllLive() {
+  const previewCrisis = FACTORY_CRISES.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
   const stat = computeStaticFactoryMetrics(currentConfig);
-  const sim = simulateFactory(currentConfig, FACTORY_CRISES[0], 90);
+  const sim = simulateFactory(currentConfig, previewCrisis, 90);
   const shifts = compareShifts(currentConfig, 90);
+
+  // Sync 3D Factory Digital Twin & HUD
+  const effOee = Math.max(25, Math.min(98, Math.round(currentConfig.oeePct + (previewCrisis.oeeDeltaPct || 0))));
+  const effDefect = Math.max(0.2, Number((currentConfig.defectPct + (previewCrisis.defectDeltaPct || 0)).toFixed(1)));
+  const effOrder = Math.round(currentConfig.dailyOrder * (previewCrisis.demandMult ?? 1));
+  const effUtil = sim.dailyGoodCap > 0 ? Math.round((effOrder / sim.dailyGoodCap) * 100) : 999;
+  const isOutage = (previewCrisis.outageDays || 0) > 0;
+  const isCashAlert = !sim.survived || sim.minCash < currentConfig.initialCash * 0.25;
+
+  if (factoryTwin) {
+    factoryTwin.updateState({
+      shiftHours: currentConfig.shiftHours,
+      oeePct: effOee,
+      defectPct: effDefect,
+      fillRatePct: sim.fillRatePct,
+      capacityUtilPct: effUtil,
+      assemblyLines: currentConfig.assemblyLines,
+      aoiUpgrade: currentConfig.aoiUpgrade,
+      tpmActive: currentConfig.tpmActive,
+      crisisId: previewCrisis.id,
+      crisisName: previewCrisis.shortName,
+      isOutage,
+      isCashAlert,
+      dailyOrder: effOrder,
+      dailyGoodCap: sim.dailyGoodCap
+    });
+  }
+  if ($('twin-hud-status')) {
+    const lineTxt = currentConfig.assemblyLines === 3 ? '2F 3라인(증설)' : '2F 2라인';
+    const aoiTxt = currentConfig.aoiUpgrade ? ' · 3F AOI+' : '';
+    $('twin-hud-status').textContent = `${previewCrisis.shortName} · ${currentConfig.shiftHours}h · OEE ${effOee}% · ${lineTxt}${aoiTxt}`;
+  }
+  if ($('twin-hud-dot')) {
+    $('twin-hud-dot').className = `twin-hud-dot ${isOutage || effOee < 60 ? 'danger' : (effUtil > 95 || isCashAlert ? 'warn' : '')}`;
+  }
+  if ($('twin-hud-cap')) {
+    $('twin-hud-cap').textContent = `일 능력 ${sim.dailyGoodCap} EA / 수주 ${effOrder} EA (충족 ${sim.fillRatePct}%)`;
+  }
 
   // Health badge
   const badge = $('badge-health');
@@ -342,6 +429,21 @@ function renderStressResults(res, design) {
 
   $('stress-results-wrap').classList.remove('hidden');
 
+  // 3-Round Adversarial Battle Log (만 개의 가게 스타일)
+  if ($('battle-rounds') && Array.isArray(res.adversarialRounds)) {
+    $('battle-rounds').innerHTML = res.adversarialRounds.map((r) => `
+      <div class="round-card ${escapeHtml(r.tone || 'indigo')}">
+        <div class="round-badge">${escapeHtml(r.badge)}</div>
+        <div class="round-title">${escapeHtml(r.title)}</div>
+        <div class="round-detail">${escapeHtml(r.detail)}</div>
+        <div class="round-metric">
+          <span>${escapeHtml(r.metricLabel)}</span>
+          <span class="tabular">${escapeHtml(r.metricValue)}</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
   $('stress-kpis').innerHTML = `
     <div class="kpi-box ${cls}">
       <div class="kpi-label">현재 공장 위기 생존율</div>
@@ -372,6 +474,7 @@ function renderStressResults(res, design) {
     `;
   }).join('');
 
+  renderDecisionCliffSvg(res.decisionCliff);
   renderHistogramSvg(res.histogram, res.p10Profit, res.medianProfit, res.p90Profit);
 
   // Top 5 defenses
@@ -447,7 +550,8 @@ function initEvents() {
   const inputIds = [
     'inp-price', 'inp-material', 'inp-order', 'inp-fixed',
     'inp-hourly', 'inp-oee', 'inp-defect', 'inp-labor',
-    'inp-penalty', 'inp-cash', 'inp-dso', 'inp-dpo', 'chk-newline'
+    'inp-penalty', 'inp-cash', 'inp-dso', 'inp-dpo', 'chk-newline',
+    'chk-line3', 'chk-aoi'
   ];
   inputIds.forEach((id) => {
     const el = $(id);
@@ -542,10 +646,44 @@ function initEvents() {
     }
   });
 
+  // 3D Camera floor presets & cutaway toggle
+  document.querySelectorAll('[data-cam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (factoryTwin) factoryTwin.setViewMode(btn.dataset.cam);
+    });
+  });
+
+  if ($('btn-cutaway')) {
+    $('btn-cutaway').addEventListener('click', () => {
+      const btn = $('btn-cutaway');
+      const next = !btn.classList.contains('active');
+      btn.classList.toggle('active', next);
+      btn.textContent = next ? '외벽 절개 ON' : '외벽 절개 OFF';
+      if (factoryTwin) factoryTwin.setCutaway(next);
+    });
+  }
+
+  // Live 3D Crisis Preview buttons
+  document.querySelectorAll('[data-preview-crisis]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activePreviewCrisisId = btn.dataset.previewCrisis || 'baseline';
+      document.querySelectorAll('[data-preview-crisis]').forEach((b) => {
+        b.classList.toggle('active-crisis', b === btn);
+      });
+      renderAllLive();
+    });
+  });
+
   $('btn-export-csv').addEventListener('click', exportCsvReport);
 }
 
 // Bootstrap
+const host3d = $('factory-3d-host');
+if (host3d && window.THREE) {
+  factoryTwin = new Factory3DTwin(host3d);
+}
 syncInputsFromConfig();
 initEvents();
 renderAllLive();

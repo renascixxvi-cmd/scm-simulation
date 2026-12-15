@@ -62,6 +62,9 @@ test('runFactoryStressTest executes full crisis x defense matrix and outputs thr
   assert.ok(res.thresholds.requiredCashFor90Pct >= FACTORY_PRESETS.auto_cnc.initialCash);
   assert.ok(res.checklist.length >= 4);
   assert.ok(res.p10Profit <= res.medianProfit && res.medianProfit <= res.p90Profit);
+  assert.equal(res.adversarialRounds.length, 3);
+  assert.ok(res.decisionCliff.orderSweep.length >= 8);
+  assert.ok(res.decisionCliff.dsoSweep.length >= 5);
 });
 
 test('parseFactoryBriefing extracts Korean KRW amounts (원/만원/억원) and shift/DSO', () => {

@@ -212,6 +212,10 @@ export function normalizeFactoryConfig(raw = {}) {
     dsoDays: clamp(Math.round(Number(raw.dsoDays ?? base.dsoDays) || 0), 0, 120),
     dpoDays: clamp(Math.round(Number(raw.dpoDays ?? base.dpoDays) || 0), 0, 120),
     newLineMode: Boolean(raw.newLineMode ?? base.newLineMode),
+    // 3층 공장 공간·설비 구성 (공장 설계자 방어안 연동)
+    assemblyLines: Number(raw.assemblyLines) === 3 ? 3 : 2,
+    aoiUpgrade: Boolean(raw.aoiUpgrade ?? false),
+    tpmActive: Boolean(raw.tpmActive ?? false),
     // 방어안 추가 투자/효과(선택)
     extraMonthlyOpex: Math.max(0, Number(raw.extraMonthlyOpex || 0))
   };
@@ -466,16 +470,32 @@ export function buildFactoryDefenses(rawConfig) {
     }
   ];
 
-  // 교대제 + TPM(OEE +8%p, 불량 -1%p, 월 투자 250만원) + DSO 단축(-15일 팩토링/선금, 단가 -1.5%) + 단가 연동(+5%)
+  // 교대제 + 3층 공장 공간·설비 개선(2F 3라인 증설 / 3F AOI 자동화 / TPM) + 결제·단가 방어
   const tpmOpts = [
-    { key: 'base', label: '', patch: {} },
+    { key: 'base', label: '', spatialNote: '', patch: {} },
     {
-      key: 'tpm',
-      label: '+TPM 보전(OEE+8%p)',
+      key: 'tpm_aoi',
+      label: '+2F·3F 스마트개선(TPM+AOI)',
+      spatialNote: '2층 예방보전(OEE+8%p) + 3층 AOI 광학검사 자동화(불량-1.2%p)',
       patch: {
         oeePct: Math.min(95, cfg.oeePct + 8),
-        defectPct: Math.max(0.5, Number((cfg.defectPct - 1.0).toFixed(1))),
+        defectPct: Math.max(0.5, Number((cfg.defectPct - 1.2).toFixed(1))),
+        aoiUpgrade: true,
+        tpmActive: true,
         extraMonthlyOpex: 2500000
+      }
+    },
+    {
+      key: 'line3',
+      label: '+2F 조립 3라인 증설',
+      spatialNote: '2층 병렬 조립라인 2→3라인 증설(시간당 능력 +25%) + 3층 AOI 자동화',
+      patch: {
+        hourlyRate: Math.round(cfg.hourlyRate * 1.25),
+        oeePct: Math.min(95, cfg.oeePct + 4),
+        defectPct: Math.max(0.5, Number((cfg.defectPct - 0.8).toFixed(1))),
+        assemblyLines: 3,
+        aoiUpgrade: true,
+        extraMonthlyOpex: 3800000
       }
     }
   ];
@@ -637,6 +657,7 @@ export function runFactoryStressTest(rawConfig, options = {}) {
 
   const topDefenses = defenseSummary.slice(0, 5);
   const bestDefense = topDefenses[0] || null;
+  const decisionCliff = computeDecisionCliff(cfg, horizonDays);
 
   // 현장 실사 체크리스트 (계약·증설 전 대표/공장장이 직접 확인할 숫자)
   const checklist = [
@@ -649,7 +670,7 @@ export function runFactoryStressTest(rawConfig, options = {}) {
       : '현재 공장 조건이 테스트된 모든 방어안 중 최상위권입니다. 원재료 단가 연동 조항만 계약서에 추가 검토하세요.'
   ];
 
-  return {
+  const stressOut = {
     totalCases: allRuns.length,
     crisisCount: crises.length,
     defenseCount: defenses.length,
@@ -672,9 +693,133 @@ export function runFactoryStressTest(rawConfig, options = {}) {
     histogram: bins,
     topDefenses,
     bestDefense,
+    decisionCliff,
     checklist,
     allRuns
   };
+  stressOut.adversarialRounds = buildAdversarialLoop(cfg, stressOut);
+  return stressOut;
+}
+
+/**
+ * 의사결정 절벽 (Decision Cliff) 탐색:
+ * 일 수주량(50%~140%) 및 DSO(15~90일) 변화에 따른 90일 최저 현금·생존 경계 산출
+ */
+export function computeDecisionCliff(rawConfig, horizonDays = 90) {
+  const cfg = normalizeFactoryConfig(rawConfig);
+  const stressCrisis = FACTORY_CRISES.find((c) => c.id === 'cost_and_dso') || FACTORY_CRISES[1];
+
+  const orderSweep = [];
+  let orderCliff = null;
+  for (let pct = 50; pct <= 140; pct += 10) {
+    const dailyOrder = Math.max(10, Math.round((cfg.dailyOrder * pct) / 100));
+    const normalRes = simulateFactory({ ...cfg, dailyOrder }, FACTORY_CRISES[0], horizonDays);
+    const stressRes = simulateFactory({ ...cfg, dailyOrder }, stressCrisis, horizonDays);
+    const pt = {
+      pct,
+      dailyOrder,
+      normalProfit: normalRes.monthlyOperatingProfit,
+      normalMinCash: normalRes.minCash,
+      stressMinCash: stressRes.minCash,
+      survivedNormal: normalRes.survived,
+      survivedStress: stressRes.survived
+    };
+    orderSweep.push(pt);
+    if (orderCliff === null && pt.normalProfit >= 0 && pt.survivedNormal) {
+      orderCliff = dailyOrder;
+    }
+  }
+
+  const dsoSweep = [];
+  let dsoCliff = 0;
+  for (let dso = 15; dso <= 90; dso += 15) {
+    const stressRes = simulateFactory({ ...cfg, dsoDays: dso }, FACTORY_CRISES[1], horizonDays);
+    dsoSweep.push({
+      dso,
+      minCash: stressRes.minCash,
+      survived: stressRes.survived,
+      bankruptDay: stressRes.bankruptDay
+    });
+    if (stressRes.survived) dsoCliff = dso;
+  }
+
+  return {
+    orderCliff: orderCliff || cfg.dailyOrder,
+    dsoCliff,
+    orderSweep,
+    dsoSweep
+  };
+}
+
+/**
+ * ‘만 개의 가게’ 적대적 공방 루프 (Adversarial Loop) 3라운드 요약 생성
+ * Round 1: 파산 설계자 공격 → Round 2: 공장 설계자 공간·설비·운영 방어 → Round 3: 극한 재검증 & 의사결정 절벽
+ */
+export function buildAdversarialLoop(rawConfig, stressResult) {
+  const cfg = normalizeFactoryConfig(rawConfig);
+  const worstCrisis = [...stressResult.crisisBreakdown].sort((a, b) => a.worstMinCash - b.worstMinCash)[0];
+  const best = stressResult.bestDefense;
+  const bestCfg = best ? normalizeFactoryConfig({ ...cfg, ...(best.patch || {}) }) : cfg;
+  const worstCrisisObj = FACTORY_CRISES.find((c) => c.id === worstCrisis?.id) || FACTORY_CRISES[FACTORY_CRISES.length - 1];
+  const beforeWorstRun = simulateFactory(cfg, worstCrisisObj, stressResult.horizonDays);
+  const afterWorstRun = simulateFactory(bestCfg, worstCrisisObj, stressResult.horizonDays);
+
+  const spatialChanges = [];
+  if (bestCfg.assemblyLines === 3 && cfg.assemblyLines !== 3) {
+    spatialChanges.push('2층 병렬 조립라인 2→3라인 증설(시간당 능력 +25%)');
+  }
+  if (bestCfg.aoiUpgrade && !cfg.aoiUpgrade) {
+    spatialChanges.push('3층 AOI 광학검사 자동화(불량률 감소)');
+  }
+  if (bestCfg.tpmActive && !cfg.tpmActive) {
+    spatialChanges.push('1~2층 설비 TPM 예방보전(OEE +8%p)');
+  }
+  if (bestCfg.shiftHours !== cfg.shiftHours) {
+    spatialChanges.push(`공장 교대제 ${cfg.shiftHours}h → ${bestCfg.shiftHours}h 전환`);
+  }
+  if (bestCfg.dsoDays < cfg.dsoDays) {
+    spatialChanges.push(`결제조건 DSO ${cfg.dsoDays}일 → ${bestCfg.dsoDays}일 단축`);
+  }
+  if (bestCfg.unitPrice > cfg.unitPrice) {
+    spatialChanges.push(`납품단가 원가연동 +${Math.round(((bestCfg.unitPrice / cfg.unitPrice) - 1) * 100)}%`);
+  }
+
+  return [
+    {
+      round: 1,
+      role: 'bankruptcy_architect',
+      badge: 'ROUND 1 · 파산 설계자 공격',
+      title: `가장 치명적인 약점 포착: [${worstCrisis ? worstCrisis.name : '복합 위기'}]`,
+      detail: beforeWorstRun.survived
+        ? `현재 공장 조건에 ${stressResult.crisisCount}종 위기를 투입한 결과, 최악 위기에서 보유 현금이 ${formatKrwMan(beforeWorstRun.minCash)}까지 급감했습니다(현재 조건 전체 생존율 ${stressResult.baselineSurvivalRatePct}%).`
+        : `현재 공장 조건은 [${worstCrisis.shortName}] 공격 시 Day ${beforeWorstRun.bankruptDay}에 현금이 0원 아래(${formatKrwMan(beforeWorstRun.minCash)})로 추락하며 흑자도산합니다(생존율 ${stressResult.baselineSurvivalRatePct}%).`,
+      metricLabel: '공격 후 생존율',
+      metricValue: `${stressResult.baselineSurvivalRatePct}%`,
+      tone: stressResult.baselineSurvivalRatePct >= 90 ? 'ok' : stressResult.baselineSurvivalRatePct >= 60 ? 'warn' : 'danger'
+    },
+    {
+      round: 2,
+      role: 'factory_architect',
+      badge: 'ROUND 2 · 공장 설계자 반격 (3층 공간·설비·운영 재설계)',
+      title: best ? `최강 방어 설계안 도출: [${best.name}]` : '현재 공장 구조 유지',
+      detail: spatialChanges.length
+        ? `3D 공장 설비·운영을 [${spatialChanges.join(' · ')}] 구조로 재설계하면 위기 생존율이 ${stressResult.baselineSurvivalRatePct}% → ${best.survivalRatePct}%로 상승하고, 최악 10%(P10) 손익이 ${formatKrwMan(best.p10Profit)}로 방어됩니다.`
+        : `현재 공장 구조가 테스트된 ${stressResult.defenseCount}개 설계안 중 최상위 생존율(${best?.survivalRatePct ?? 100}%)을 기록했습니다.`,
+      metricLabel: '방어 후 생존율',
+      metricValue: `${best ? best.survivalRatePct : stressResult.baselineSurvivalRatePct}%`,
+      tone: 'indigo'
+    },
+    {
+      round: 3,
+      role: 'decision_cliff',
+      badge: 'ROUND 3 · 코드 전수 검증 & 의사결정 절벽(Decision Cliff)',
+      title: `현장 확인 임계점: 일 ${stressResult.thresholds.dailyBepUnits}개 이상 · 운전자본 ${formatKrwMan(stressResult.thresholds.requiredCashFor90Pct)} · DSO ${stressResult.thresholds.maxSafeDso}일 이내`,
+      detail: `총 ${stressResult.totalCases}개 가상 공장(90일)을 코드 엔진으로 전수 검증한 결과, 최악 위기 시 최저 현금이 ${formatKrwMan(beforeWorstRun.minCash)} → ${formatKrwMan(afterWorstRun.minCash)}로 개선되었습니다. 계약·증설 전 이 3가지 임계 숫자만 현장에서 확인하세요.`,
+      metricLabel: '검증 시나리오',
+      metricValue: `${stressResult.totalCases}개 공장`,
+      tone: 'ok'
+    }
+  ];
 }
 
 export function formatKrwMan(won) {

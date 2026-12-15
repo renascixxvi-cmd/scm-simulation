@@ -586,4 +586,157 @@ html, body {
   flex-shrink: 0;
 }
 
+/* 3D Digital Twin Stage */
+.twin-card {
+  padding: 16px 18px;
+}
+.twin-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.twin-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.twin-btn-group .btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.twin-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 440px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #eef3f9;
+}
+.twin-canvas-host {
+  width: 100%;
+  height: 100%;
+}
+.twin-hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.twin-hud-pill {
+  background: rgba(15, 23, 42, 0.82);
+  color: #fff;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.twin-hud-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+.twin-hud-dot.warn { background: #f59e0b; }
+.twin-hud-dot.danger { background: #ef4444; }
+.twin-hud-bottom {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.twin-legend {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+  backdrop-filter: blur(4px);
+}
+.crisis-preview-bar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.crisis-preview-bar .btn.active-crisis {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+/* Adversarial 3-Round Battle Loop */
+.battle-rounds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+@media (max-width: 960px) {
+  .battle-rounds { grid-template-columns: 1fr; }
+}
+.round-card {
+  border-radius: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  background: var(--panel-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.round-card.danger { background: #fef2f2; border-color: #fecaca; }
+.round-card.warn { background: #fffbeb; border-color: #fde68a; }
+.round-card.indigo { background: #eef2ff; border-color: #c7d2fe; }
+.round-card.ok { background: #ecfdf5; border-color: #a7f3d0; }
+.round-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--text-sub);
+}
+.round-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.4;
+}
+.round-detail {
+  font-size: 12px;
+  color: var(--text-sub);
+  line-height: 1.5;
+  flex: 1;
+}
+.round-metric {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(100, 116, 139, 0.25);
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .hidden { display: none !important; }
