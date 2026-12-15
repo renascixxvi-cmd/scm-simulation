@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>중소 제조공장 손익·생존 리허설 | Factory Profit &amp; Survival Studio</title>
+  <title>중소 제조공장 손익·생존 리허설 | 3D 스마트 공장 디지털 트윈</title>
   <link rel="stylesheet" href="factory.css" />
+  <script src="../vendor/three.r128.min.js"></script>
 </head>
 <body>
   <!-- TOP HEADER -->
@@ -88,6 +89,14 @@
           <label for="inp-penalty">납기지연 패널티 · 긴급 외주비 <span class="unit">(원/EA)</span></label>
           <input id="inp-penalty" type="number" min="0" step="500" class="tabular" />
         </div>
+        <label class="checkbox-row">
+          <input id="chk-line3" type="checkbox" />
+          <span>2층 조립 3라인 증설 (+25% 능력 · 3D 즉시 반영)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="chk-aoi" type="checkbox" />
+          <span>3층 AOI 광학검사 자동화 (불량 감소 · 3D 반영)</span>
+        </label>
       </div>
 
       <div class="input-group">
@@ -115,6 +124,48 @@
 
     <!-- RIGHT MAIN DASHBOARD -->
     <main class="fac-main">
+      <!-- SECTION 0: REAL-TIME 3-STORY 3D SMART FACTORY DIGITAL TWIN -->
+      <section class="card twin-card">
+        <div class="twin-toolbar">
+          <div>
+            <h2 class="card-title">🏭 실시간 3층 스마트 제조공장 3D 디지털 트윈</h2>
+            <p class="card-sub">1F 원재료·CNC 가공 → 2F 정밀 조립 병렬 라인 → 3F AOI 광학검사·로봇 포장·관제실이 실제 수치와 실시간 연동됩니다.</p>
+          </div>
+          <div class="twin-btn-group">
+            <button type="button" class="btn btn-sm active" data-cam="all">전체 3층</button>
+            <button type="button" class="btn btn-sm" data-cam="1f">1F 가공·입고</button>
+            <button type="button" class="btn btn-sm" data-cam="2f">2F 정밀 조립</button>
+            <button type="button" class="btn btn-sm" data-cam="3f">3F 검사·포장</button>
+            <button id="btn-cutaway" type="button" class="btn btn-sm active">외벽 절개 ON</button>
+          </div>
+        </div>
+
+        <div class="twin-stage-wrap">
+          <div id="factory-3d-host" class="twin-canvas-host"></div>
+          <div class="twin-hud-top">
+            <div class="twin-hud-pill">
+              <span id="twin-hud-dot" class="twin-hud-dot"></span>
+              <span id="twin-hud-status">정상 가동 · 2교대(16h) · OEE 78% · 2F 2라인</span>
+            </div>
+            <div class="twin-hud-pill tabular" id="twin-hud-cap">일 능력 133 EA / 수주 120 EA</div>
+          </div>
+          <div class="twin-hud-bottom">
+            <span class="twin-legend">드래그: 회전 · 우클릭/Shift+드래그: 이동 · 휠: 줌</span>
+            <span class="twin-legend">🟢 정상 가동 · 🟠 부하/현금 주의 · 🔴 설비 정지/위기</span>
+          </div>
+        </div>
+
+        <div class="crisis-preview-bar">
+          <span style="font-size:12px; font-weight:800; color:var(--text-sub);">⚡ 3D 현장 위기 미리보기:</span>
+          <button type="button" class="btn btn-sm active-crisis" data-preview-crisis="baseline">정상 가동</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="oee_drop">설비 고장 (OEE -20%p)</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="supply_stop">5일 생산 중단</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="demand_spike">수주 +35% 급증</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="quality_claim">불량률 +6%p 급증</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="dso_delay">결제 +25일 지연</button>
+        </div>
+      </section>
+
       <!-- SECTION 1: LIVE P&L & CASH FLOW -->
       <section class="card">
         <div class="card-head">
@@ -190,6 +241,8 @@
         </div>
 
         <div id="stress-results-wrap" class="hidden" style="margin-top:16px;">
+          <div id="battle-rounds" class="battle-rounds" style="margin-bottom:16px;"></div>
+
           <div id="stress-kpis" class="kpi-grid" style="margin-bottom:16px;"></div>
 
           <div class="split-2">
@@ -198,7 +251,9 @@
               <div id="crisis-bars" class="crisis-bars"></div>
             </div>
             <div>
-              <strong style="display:block; font-size:13px; margin-bottom:8px;">90일 영업이익 분포 (P10 · 중앙값 · P90)</strong>
+              <strong style="display:block; font-size:13px; margin-bottom:8px;">의사결정 절벽 (Decision Cliff — 일 수주량별 최저 현금 경계)</strong>
+              <div id="chart-cliff" class="svg-chart-wrap" style="margin-bottom:10px;"></div>
+              <strong style="display:block; font-size:13px; margin-bottom:6px;">90일 영업이익 분포 (P10 · 중앙값 · P90)</strong>
               <div id="chart-hist" class="svg-chart-wrap"></div>
             </div>
           </div>
