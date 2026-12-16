@@ -13,6 +13,8 @@ import {
   drawGaugeCanvas,
   drawThermalHeatmap,
   drawMotionHeatmap,
+  drawStoreHudBillboard,
+  drawAiToast,
 } from './proceduralStore.js';
 import { AvatarRenderer } from './avatarRenderer.js';
 
@@ -376,10 +378,17 @@ export class ViewportManager {
           bm.position.y = 0.75 + 0.11 * beanRatio;
         });
 
-        // Show espresso stream when brewing
+        // Show espresso stream & countertop brew halo when brewing
         const liveMachine = liveStore.machines.find((x) => x.id === m.id);
         const isBrewing = !dvrSnap && liveMachine && m.status === 'online' && this.stateStore.simTimeSec < liveMachine.busyUntilSimSec;
         mRef.brewStream.visible = Boolean(isBrewing);
+        if (mRef.brewRing) {
+          mRef.brewRing.visible = Boolean(isBrewing);
+          if (isBrewing) {
+            const s = 0.92 + 0.14 * Math.sin(this.elapsedSec * 6);
+            mRef.brewRing.scale.set(s, s, 1);
+          }
+        }
 
         // Fault/warning emissive pulse
         if (m.status === 'fault') {
@@ -423,8 +432,15 @@ export class ViewportManager {
         );
       }
 
-      // 5. Smart Trash Bin LED & Gauge
-      refs.trashRing.material.color.setHex(STATUS_HEX[trash.status] || STATUS_HEX.online);
+      // 5. Smart Trash Bin LED, Physical 3D Vertical Fill Bar & Gauge
+      const trashHex = STATUS_HEX[trash.status] || STATUS_HEX.online;
+      refs.trashRing.material.color.setHex(trashHex);
+      if (refs.trashFillBar) {
+        const fillRatio = Math.max(0.05, Math.min(1, trash.fillPct / 100));
+        refs.trashFillBar.scale.y = fillRatio;
+        refs.trashFillBar.position.y = 0.11 + (0.66 * fillRatio) / 2;
+        refs.trashFillBar.material.color.setHex(trashHex);
+      }
       refs.trashGauge.sprite.visible = showGauges || trash.fillPct >= 80;
       if (redrawHeavy && refs.trashGauge.sprite.visible) {
         drawGaugeCanvas(
@@ -537,6 +553,74 @@ export class ViewportManager {
         refs.ttsRing.material.opacity = (1 - wave) * 0.75;
       } else {
         refs.ttsRing.material.opacity = 0;
+      }
+
+      // 9. Kiosk Queue Congestion Floor Zone (slate -> amber -> pulsing red at 4+ waiting)
+      if (refs.queueZoneMat) {
+        const qLen = liveStore.kiosk.queueLength;
+        if (qLen >= 4) {
+          refs.queueZoneMat.color.setHex(0xdc2626);
+          refs.queueZoneMat.opacity = 0.25 + 0.22 * Math.abs(Math.sin(this.elapsedSec * 5));
+        } else if (qLen >= 2) {
+          refs.queueZoneMat.color.setHex(0xd97706);
+          refs.queueZoneMat.opacity = 0.24;
+        } else {
+          refs.queueZoneMat.color.setHex(0x94a3b8);
+          refs.queueZoneMat.opacity = 0.12;
+        }
+      }
+
+      // 10. Per-Seat Floor Occupancy Rings (free=grey, paid=green, unpaid=pulsing red)
+      if (refs.seatRings) {
+        const seatedMap = new Map();
+        customers.forEach((c) => {
+          if (c.seatId && c.state === 'seated') seatedMap.set(c.seatId, c);
+        });
+        Object.entries(refs.seatRings).forEach(([seatId, mat]) => {
+          const occupant = seatedMap.get(seatId);
+          if (!occupant) {
+            mat.color.setHex(0xcbd5e1);
+            mat.opacity = 0.38;
+          } else if (occupant.unpaidLongStay) {
+            mat.color.setHex(0xdc2626);
+            mat.opacity = 0.55 + 0.4 * Math.abs(Math.sin(this.elapsedSec * 4.5));
+          } else {
+            mat.color.setHex(0x16a34a);
+            mat.opacity = 0.72;
+          }
+        });
+      }
+
+      // 11. Floating Live Store Telemetry HUD Billboard (always readable at a glance)
+      if (redrawHeavy && refs.storeHud) {
+        const hasFault =
+          machines.some((m) => m.status === 'fault') ||
+          iceMaker.status === 'fault' ||
+          (vm && vm.status === 'fault') ||
+          trash.fillPct >= 92;
+        const hasWarn =
+          machines.some((m) => m.status === 'warning') ||
+          (vm && vm.status === 'warning') ||
+          trash.fillPct >= 80 ||
+          env.co2Ppm >= 1050 ||
+          liveStore.spatial.unpaidLongStayCount > 0;
+        const healthColor = hasFault ? '#dc2626' : hasWarn ? '#d97706' : '#16a34a';
+        const healthLabel = hasFault ? '장애 점검 필요' : hasWarn ? '주의 모니터링' : '정상 가동';
+        drawStoreHudBillboard(refs.storeHud, liveStore, healthColor, healthLabel);
+      }
+
+      // 12. Floating 3D AI Autonomous Action Toast (visible for 90 sim-seconds after AI Level 1 executes)
+      if (refs.aiToast) {
+        const latestLog = this.stateStore.ai.autonomousLogs.find((l) => l.storeId === cfg.id);
+        const ageSimSec = latestLog ? this.stateStore.simTimeSec - latestLog.simTimeSec : 9999;
+        if (latestLog && ageSimSec >= 0 && ageSimSec < 120) {
+          refs.aiToast.sprite.visible = true;
+          drawAiToast(refs.aiToast, latestLog.message.replace(`${cfg.code} `, ''));
+          const fade = ageSimSec > 90 ? Math.max(0, 1 - (ageSimSec - 90) / 30) : 1;
+          refs.aiToast.sprite.material.opacity = fade;
+        } else {
+          refs.aiToast.sprite.visible = false;
+        }
       }
     });
   }

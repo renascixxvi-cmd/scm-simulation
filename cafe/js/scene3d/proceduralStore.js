@@ -92,6 +92,134 @@ export function drawGaugeCanvas(gaugeObj, title, pct, statusColor, subtitle = ''
 }
 
 /**
+ * Floating Store-Level Live Telemetry HUD Billboard above each store
+ */
+function makeStoreHudSprite() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 520;
+  canvas.height = 136;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(4.6, 1.2, 1);
+  return { sprite, canvas, ctx, tex };
+}
+
+export function drawStoreHudBillboard(hud, store, healthColor, healthLabel) {
+  const { canvas, ctx, tex } = hud;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // Clean white card with status-colored border
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+  ctx.strokeStyle = healthColor;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, w - 12, h - 12, 14);
+  ctx.fill();
+  ctx.stroke();
+
+  // Line 1: Status dot + Store Name (left) | Health Status (right)
+  ctx.fillStyle = healthColor;
+  ctx.beginPath();
+  ctx.arc(30, 34, 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 22px -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`${store.code} ${store.name}`, 48, 42);
+
+  ctx.fillStyle = healthColor;
+  ctx.font = '700 18px -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(healthLabel, w - 22, 41);
+
+  // Divider line
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(20, 56);
+  ctx.lineTo(w - 20, 56);
+  ctx.stroke();
+
+  // Line 2: Live Revenue & Profit (left) | Occupancy & Unpaid Count (right)
+  const revMan = (store.finance.grossRevenue / 10000).toFixed(1);
+  const profSign = store.finance.operatingProfit >= 0 ? '+' : '-';
+  const profMan = (Math.abs(store.finance.operatingProfit) / 10000).toFixed(1);
+  const occ = store.customers.length;
+  const unpaid = store.spatial.unpaidLongStayCount;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '600 19px -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(`매출 ${revMan}만 (${profSign}${profMan}만)`, 22, 84);
+
+  ctx.fillStyle = unpaid > 0 ? '#dc2626' : '#334155';
+  ctx.textAlign = 'right';
+  ctx.fillText(unpaid > 0 ? `재실 ${occ}명 · 미결제 ${unpaid}` : `재실 ${occ}명`, w - 22, 84);
+
+  // Line 3: Climate & Power Telemetry (dedicated clean row, zero overlap)
+  ctx.fillStyle = store.env.co2Ppm >= 1050 ? '#dc2626' : '#64748b';
+  ctx.font = '600 17px -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    `실내 ${store.env.tempC.toFixed(1)}°C  ·  CO₂ ${Math.round(store.env.co2Ppm)}ppm  ·  전력 ${store.power.currentKw.toFixed(1)}kW`,
+    22,
+    114
+  );
+
+  tex.needsUpdate = true;
+}
+
+/**
+ * Floating 3D AI Action Toast Sprite (appears briefly when AI autonomously acts in a store)
+ */
+function makeAiToastSprite() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, opacity: 0 });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(4.2, 0.64, 1);
+  sprite.visible = false;
+  return { sprite, canvas, ctx, tex, lastText: '' };
+}
+
+export function drawAiToast(toast, text) {
+  if (toast.lastText === text) return;
+  toast.lastText = text;
+  const { canvas, ctx, tex } = toast;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.strokeStyle = '#3b82f6';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(6, 6, canvas.width - 12, canvas.height - 12, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#60a5fa';
+  ctx.font = '700 18px -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('AI AUTO', 20, 42);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 18px -apple-system, sans-serif';
+  const clipped = text.length > 26 ? `${text.slice(0, 26)}...` : text;
+  ctx.fillText(clipped, 108, 42);
+
+  tex.needsUpdate = true;
+}
+
+/**
  * Create a smooth 2D canvas heatmap plane for Thermal/CO2 or Motion Density
  */
 function createDynamicHeatmapOverlay(width, depth, yPos) {
@@ -454,6 +582,16 @@ export function buildProceduralStore(storeConfig) {
   fasciaSign.position.set(0, wallH + 0.34, -depth / 2);
   group.add(fasciaSign);
 
+  // Floating Live Store Telemetry HUD Billboard directly above fascia sign
+  const storeHud = makeStoreHudSprite();
+  storeHud.sprite.position.set(0, wallH + 1.38, -depth / 2);
+  group.add(storeHud.sprite);
+
+  // Floating 3D AI Action Toast (rises when AI Level 1 acts in this store)
+  const aiToast = makeAiToastSprite();
+  aiToast.sprite.position.set(0, wallH + 2.25, 0);
+  group.add(aiToast.sprite);
+
   // Automatic Sliding Glass Door + Handle + Status LED Bar
   const doorGroup = new THREE.Group();
   doorGroup.position.set(layout.door.x, 0, depth / 2);
@@ -659,6 +797,16 @@ export function buildProceduralStore(storeConfig) {
     brewStream.visible = false;
     mGroup.add(brewStream);
 
+    // Subtle animated countertop brew activity halo
+    const brewRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.36, 0.42, 24),
+      new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+    );
+    brewRing.rotation.x = -Math.PI / 2;
+    brewRing.position.set(0.05, 0.015, 0);
+    brewRing.visible = false;
+    mGroup.add(brewRing);
+
     // Floating 3D Gauge + Callout Leader Line
     const gauge = makeGaugeSprite();
     gauge.sprite.position.set(0, 1.56, 0);
@@ -673,7 +821,7 @@ export function buildProceduralStore(storeConfig) {
     mGroup.add(leaderLine);
 
     group.add(mGroup);
-    machineRefs[m.id] = { group: mGroup, body, statusLed, lcd, beanMeshes, brewStream, gauge, leaderLine };
+    machineRefs[m.id] = { group: mGroup, body, statusLed, lcd, beanMeshes, brewStream, brewRing, gauge, leaderLine };
   });
 
   // --- 6. Commercial Ice & Cup Dispenser ---
@@ -737,6 +885,19 @@ export function buildProceduralStore(storeConfig) {
   kioskGroup.add(nfcLed);
   group.add(kioskGroup);
 
+  // Kiosk Queue Congestion Floor Zone (color shifts: slate -> amber -> pulsing red at 4+ waiting)
+  const queueZoneMat = new THREE.MeshBasicMaterial({
+    color: 0x94a3b8,
+    transparent: true,
+    opacity: 0.16,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const queueZoneMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.05), queueZoneMat);
+  queueZoneMesh.rotation.x = -Math.PI / 2;
+  queueZoneMesh.position.set(layout.queueAnchor.x + 0.35, 0.018, layout.queueAnchor.z);
+  group.add(queueZoneMesh);
+
   // --- 8. Smart IoT Trash & Ice-Dump Station ---
   const trashGroup = new THREE.Group();
   trashGroup.position.set(layout.trash.x, 0, layout.trash.z);
@@ -776,6 +937,21 @@ export function buildProceduralStore(storeConfig) {
   );
   trashRing.position.y = 0.89;
   trashGroup.add(trashRing);
+
+  // Physical 3D Vertical Fill-Level Indicator Bar on Smart Trash Bin (always visible even in Default view)
+  const trashFillTrack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.04, 0.68, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0xcbd5e1 })
+  );
+  trashFillTrack.position.set(-0.31, 0.44, 0.24);
+  trashGroup.add(trashFillTrack);
+
+  const trashFillBar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.66, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0x16a34a })
+  );
+  trashFillBar.position.set(-0.315, 0.44, 0.24);
+  trashGroup.add(trashFillBar);
 
   const trashGauge = makeGaugeSprite();
   trashGauge.sprite.position.set(0, 1.52, 0);
@@ -985,7 +1161,8 @@ export function buildProceduralStore(storeConfig) {
     }
   });
 
-  // Ergonomic Café Chairs / High Barstools
+  // Ergonomic Café Chairs / High Barstools + Per-Seat Floor Occupancy Status Rings
+  const seatRings = {};
   layout.seats.forEach((s) => {
     const isBar = storeConfig.layout.tables.some(
       (t) => t.type === 'bar' && Math.hypot(t.x - s.x, t.z - s.z) < 2.8 && Math.abs(t.x - s.x) < 0.85
@@ -1030,6 +1207,20 @@ export function buildProceduralStore(storeConfig) {
     }
 
     group.add(chairGroup);
+
+    // Subtle per-seat floor occupancy ring (grey=free, green=paid seated, red=unpaid long-stay)
+    const seatRingMat = new THREE.MeshBasicMaterial({
+      color: 0xcbd5e1,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const seatRing = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.29, 20), seatRingMat);
+    seatRing.rotation.x = -Math.PI / 2;
+    seatRing.position.set(s.x, 0.015, s.z);
+    group.add(seatRing);
+    seatRings[s.id] = seatRingMat;
   });
 
   // Potted indoor plants in corners
@@ -1063,7 +1254,12 @@ export function buildProceduralStore(storeConfig) {
       iceLed,
       iceGauge,
       trashRing,
+      trashFillBar,
       trashGauge,
+      storeHud,
+      aiToast,
+      queueZoneMat,
+      seatRings,
       vmBody,
       vmSlotMeshes,
       vmDispenseLed,
