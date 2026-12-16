@@ -124,3 +124,187 @@ export function drawDvrSparkline(canvas, snapshots, activeIndex) {
     ctx.stroke();
   }
 }
+
+function formatManWon(val) {
+  const man = Math.round(val / 10000);
+  return `${man.toLocaleString('ko-KR')}만`;
+}
+
+/**
+ * 12-Month Annual Revenue (Bars) & Operating Profit (Line) Chart
+ */
+export function drawAnnualBarChart(canvas, annualSeries) {
+  if (!canvas || !annualSeries || annualSeries.length === 0) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 500;
+  const h = canvas.clientHeight || 200;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 48;
+  const padR = 14;
+  const padT = 18;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const maxRev = Math.max(100000, ...annualSeries.map((m) => m.revenue)) * 1.12;
+
+  // Horizontal grid + Y labels
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 3; i++) {
+    const y = padT + (plotH * i) / 3;
+    const val = maxRev * (1 - i / 3);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(formatManWon(val), padL - 6, y + 3);
+  }
+
+  const slotW = plotW / annualSeries.length;
+  const barW = Math.max(10, slotW * 0.56);
+
+  // Revenue bars
+  annualSeries.forEach((m, i) => {
+    const x = padL + i * slotW + (slotW - barW) / 2;
+    const bh = (m.revenue / maxRev) * plotH;
+    const y = padT + plotH - bh;
+
+    ctx.fillStyle = m.isCurrent ? '#2563eb' : '#cbd5e1';
+    ctx.fillRect(x, y, barW, bh);
+
+    ctx.fillStyle = m.isCurrent ? '#0f172a' : '#64748b';
+    ctx.font = m.isCurrent ? '700 10.5px -apple-system, sans-serif' : '10px -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(m.label, x + barW / 2, h - 8);
+  });
+
+  // Operating profit line
+  ctx.beginPath();
+  annualSeries.forEach((m, i) => {
+    const cx = padL + i * slotW + slotW / 2;
+    const py = padT + plotH - (Math.max(0, m.profit) / maxRev) * plotH;
+    if (i === 0) ctx.moveTo(cx, py);
+    else ctx.lineTo(cx, py);
+  });
+  ctx.strokeStyle = '#16a34a';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  annualSeries.forEach((m, i) => {
+    const cx = padL + i * slotW + slotW / 2;
+    const py = padT + plotH - (Math.max(0, m.profit) / maxRev) * plotH;
+    ctx.fillStyle = '#16a34a';
+    ctx.beginPath();
+    ctx.arc(cx, py, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+/**
+ * Current Month Daily Cumulative Actual (Solid) vs Month-End Projection (Dashed) Chart
+ */
+export function drawMonthlyProjectionChart(canvas, dailySeries) {
+  if (!canvas || !dailySeries || dailySeries.length < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 500;
+  const h = canvas.clientHeight || 200;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 52;
+  const padR = 16;
+  const padT = 18;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const maxCum = Math.max(100000, ...dailySeries.map((d) => d.cumulativeRevenue)) * 1.1;
+
+  // Grid + Y labels
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 3; i++) {
+    const y = padT + (plotH * i) / 3;
+    const val = maxCum * (1 - i / 3);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(formatManWon(val), padL - 6, y + 3);
+  }
+
+  const getXY = (idx) => ({
+    x: padL + (plotW * idx) / (dailySeries.length - 1),
+    y: padT + plotH - (dailySeries[idx].cumulativeRevenue / maxCum) * plotH,
+  });
+
+  const todayIdx = dailySeries.findIndex((d) => d.isToday);
+
+  // Actual cumulative line (1..today)
+  ctx.beginPath();
+  for (let i = 0; i <= Math.max(0, todayIdx); i++) {
+    const { x, y } = getXY(i);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  // Projected cumulative line (today..EOM)
+  if (todayIdx >= 0 && todayIdx < dailySeries.length - 1) {
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    for (let i = todayIdx; i < dailySeries.length; i++) {
+      const { x, y } = getXY(i);
+      if (i === todayIdx) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = '#2563eb';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    // Today vertical marker
+    const todayPt = getXY(todayIdx);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(todayPt.x, padT);
+    ctx.lineTo(todayPt.x, padT + plotH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#2563eb';
+    ctx.beginPath();
+    ctx.arc(todayPt.x, todayPt.y, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // X labels
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  [0, 7, 15, 23, dailySeries.length - 1].forEach((idx) => {
+    if (!dailySeries[idx]) return;
+    const { x } = getXY(idx);
+    ctx.fillText(dailySeries[idx].label, x, h - 8);
+  });
+}

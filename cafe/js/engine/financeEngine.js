@@ -146,4 +146,174 @@ export class FinanceEngine {
       points,
     };
   }
+
+  /**
+   * Monthly (MTD + Month-End Projection) and Annual (12-Month & FY Projection)
+   * grounded in each store's live run-rate, archetype baseline, and Korean cafe seasonality.
+   */
+  getPeriodMetrics(stateStore, scopeStoreId = null) {
+    const stores = scopeStoreId && stateStore.stores[scopeStoreId]
+      ? [stateStore.stores[scopeStoreId]]
+      : stateStore.getStoreList();
+
+    // Realistic baseline daily revenue & net margin by store archetype (KRW/day)
+    const BASE_DAILY_REV = {
+      'store-1': 385000, // 강남 오피스 테이크아웃 고회전
+      'store-2': 445000, // 신촌 대학가 중형
+      'store-3': 245000, // 아파트 단지 중소형
+    };
+    const SEASONALITY = [
+      0.86, // 1월 (한파)
+      0.88, // 2월
+      0.96, // 3월 (개강/봄)
+      1.02, // 4월
+      1.08, // 5월
+      1.14, // 6월 (초여름)
+      1.22, // 7월 (아이스 성수기)
+      1.24, // 8월 (폭염 피크)
+      1.06, // 9월
+      1.00, // 10월
+      0.93, // 11월
+      0.95, // 12월 (연말)
+    ];
+
+    const todayDay = 16;   // 12월 16일 기준
+    const daysInMonth = 31;
+    const currentMonthIdx = 11; // 0-indexed (12월)
+
+    const elapsedHours = Math.max(4, (stateStore.simTimeSec % 86400) / 3600);
+    const dayProgressFactor = Math.min(1, elapsedHours / 18);
+
+    const perStore = stores.map((st) => {
+      const baseDaily = BASE_DAILY_REV[st.id] || 300000;
+      const liveTodayRev = st.finance.grossRevenue;
+      // Blend live today run-rate with baseline so live simulation changes smoothly move EOM & Annual projections
+      const liveProjectedToday = liveTodayRev / Math.max(0.35, dayProgressFactor);
+      const effectiveDailyRev = baseDaily * 0.65 + liveProjectedToday * 0.35;
+
+      // Variable cost ratio from live unit economics
+      const revSafe = Math.max(1, st.finance.grossRevenue);
+      const varRatio = Math.min(
+        0.58,
+        Math.max(0.28, (st.finance.bomCost + st.finance.cardFee + st.finance.electricityCost) / revSafe)
+      );
+      const netExVatRatio = 1 / (1 + FINANCE_CONSTANTS.VAT_RATE);
+
+      // Month-to-date (days 1..15) + live today (day 16)
+      const pastDaysRev = baseDaily * SEASONALITY[currentMonthIdx] * (todayDay - 1);
+      const mtdRevenue = pastDaysRev + liveTodayRev;
+      const remainingDaysRev = effectiveDailyRev * (daysInMonth - todayDay);
+      const eomProjectedRevenue = mtdRevenue + remainingDaysRev;
+
+      const monthlyFixed = st.config.dailyFixedCost * daysInMonth;
+      const eomProjectedProfit = eomProjectedRevenue * (netExVatRatio - varRatio) - monthlyFixed;
+      const mtdProfit = mtdRevenue * (netExVatRatio - varRatio) - st.config.dailyFixedCost * todayDay;
+
+      // Annual 12-month series (Jan..Nov actuals + Dec EOM projection)
+      const monthlySeries = SEASONALITY.map((mult, mIdx) => {
+        const mDays = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mIdx];
+        const rev = mIdx === currentMonthIdx
+          ? eomProjectedRevenue
+          : baseDaily * mult * mDays;
+        const profit = rev * (netExVatRatio - varRatio) - st.config.dailyFixedCost * mDays;
+        return {
+          month: mIdx + 1,
+          label: `${mIdx + 1}월`,
+          revenue: Math.round(rev),
+          profit: Math.round(profit),
+          isCurrent: mIdx === currentMonthIdx,
+        };
+      });
+
+      const annualRevenue = monthlySeries.reduce((s, m) => s + m.revenue, 0);
+      const annualProfit = monthlySeries.reduce((s, m) => s + m.profit, 0);
+      const ytdRevenue = annualRevenue - remainingDaysRev;
+
+      return {
+        storeId: st.id,
+        code: st.code,
+        name: st.name,
+        archetype: st.archetype,
+        todayRevenue: Math.round(liveTodayRev),
+        todayProfit: Math.round(st.finance.operatingProfit),
+        mtdRevenue: Math.round(mtdRevenue),
+        mtdProfit: Math.round(mtdProfit),
+        eomRevenue: Math.round(eomProjectedRevenue),
+        eomProfit: Math.round(eomProjectedProfit),
+        eomMarginPct: (eomProjectedProfit / Math.max(1, eomProjectedRevenue)) * 100,
+        ytdRevenue: Math.round(ytdRevenue),
+        annualRevenue: Math.round(annualRevenue),
+        annualProfit: Math.round(annualProfit),
+        annualMarginPct: (annualProfit / Math.max(1, annualRevenue)) * 100,
+        bepPct: st.finance.bepAchievementPct,
+        abandonmentPct: st.spatial.abandonmentRatePct,
+        seatUtilPct: st.spatial.seatUtilizationPct,
+        occupancy: st.customers.length,
+        monthlySeries,
+        dailyBase: effectiveDailyRev,
+      };
+    });
+
+    // Aggregate 12-month series
+    const annualSeries = Array.from({ length: 12 }, (_, mIdx) => ({
+      month: mIdx + 1,
+      label: `${mIdx + 1}월`,
+      revenue: perStore.reduce((s, p) => s + p.monthlySeries[mIdx].revenue, 0),
+      profit: perStore.reduce((s, p) => s + p.monthlySeries[mIdx].profit, 0),
+      isCurrent: mIdx === currentMonthIdx,
+    }));
+
+    // Daily cumulative trajectory for current month (days 1..31)
+    const totalPastDaily = perStore.reduce((s, p) => s + (p.mtdRevenue - p.todayRevenue) / (todayDay - 1), 0);
+    const totalFutureDaily = perStore.reduce((s, p) => s + (p.eomRevenue - p.mtdRevenue) / (daysInMonth - todayDay), 0);
+    const dailySeries = [];
+    let cum = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      // Deterministic mild weekday/weekend wave
+      const wave = (d % 7 === 0 || d % 7 === 6) ? 1.07 : 0.97;
+      let dayRev = 0;
+      if (d < todayDay) dayRev = totalPastDaily * wave;
+      else if (d === todayDay) dayRev = perStore.reduce((s, p) => s + p.todayRevenue, 0);
+      else dayRev = totalFutureDaily * wave;
+      cum += dayRev;
+      dailySeries.push({
+        day: d,
+        label: `${d}일`,
+        dailyRevenue: Math.round(dayRev),
+        cumulativeRevenue: Math.round(cum),
+        isProjected: d > todayDay,
+        isToday: d === todayDay,
+      });
+    }
+
+    const totTodayRev = perStore.reduce((s, p) => s + p.todayRevenue, 0);
+    const totTodayProfit = perStore.reduce((s, p) => s + p.todayProfit, 0);
+    const totMtdRev = perStore.reduce((s, p) => s + p.mtdRevenue, 0);
+    const totEomRev = perStore.reduce((s, p) => s + p.eomRevenue, 0);
+    const totEomProfit = perStore.reduce((s, p) => s + p.eomProfit, 0);
+    const totYtdRev = perStore.reduce((s, p) => s + p.ytdRevenue, 0);
+    const totAnnualRev = perStore.reduce((s, p) => s + p.annualRevenue, 0);
+    const totAnnualProfit = perStore.reduce((s, p) => s + p.annualProfit, 0);
+
+    return {
+      todayDay,
+      daysInMonth,
+      todayRevenue: totTodayRev,
+      todayProfit: totTodayProfit,
+      mtdRevenue: totMtdRev,
+      eomRevenue: totEomRev,
+      eomProfit: totEomProfit,
+      eomMarginPct: (totEomProfit / Math.max(1, totEomRev)) * 100,
+      ytdRevenue: totYtdRev,
+      annualRevenue: totAnnualRev,
+      annualProfit: totAnnualProfit,
+      annualMarginPct: (totAnnualProfit / Math.max(1, totAnnualRev)) * 100,
+      avgBepPct: perStore.reduce((s, p) => s + p.bepPct, 0) / Math.max(1, perStore.length),
+      avgSeatUtilPct: perStore.reduce((s, p) => s + p.seatUtilPct, 0) / Math.max(1, perStore.length),
+      avgAbandonPct: perStore.reduce((s, p) => s + p.abandonmentPct, 0) / Math.max(1, perStore.length),
+      perStore,
+      annualSeries,
+      dailySeries,
+    };
+  }
 }

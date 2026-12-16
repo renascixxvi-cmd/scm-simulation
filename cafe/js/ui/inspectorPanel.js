@@ -311,10 +311,32 @@ export class InspectorPanelUI {
     const contrib = agg.net - agg.bom - agg.card - agg.elec;
     const bepPct = Math.max(0, Math.min(200, (contrib / Math.max(1, agg.dailyFixed)) * 100));
     const cashflow = this.financeEngine.getCashflowForecast(this.stateStore);
+    const period = this.financeEngine.getPeriodMetrics(
+      this.stateStore,
+      selectedStore ? selectedStore.id : null
+    );
 
     const scopeLabel = selectedStore ? `${selectedStore.code} ${selectedStore.name}` : '3개 지점 통합';
 
     this.elTabFinance.innerHTML = `
+      <section class="panel-section">
+        <div class="section-head">
+          <h3>월말 · 연간 매출 전망 (${scopeLabel})</h3>
+        </div>
+        <div class="kv-grid compact">
+          <div class="metric-box">
+            <span class="kv-label">월말 예상 매출 (12월)</span>
+            <strong class="text-blue">${Math.round(period.eomRevenue / 10000).toLocaleString('ko-KR')}만원</strong>
+            <div class="muted-xs">예상 이익 ${Math.round(period.eomProfit / 10000).toLocaleString('ko-KR')}만원 (${period.eomMarginPct.toFixed(1)}%)</div>
+          </div>
+          <div class="metric-box">
+            <span class="kv-label">연간 예상 매출 (FY)</span>
+            <strong>${(period.annualRevenue / 100000000).toFixed(2)}억원</strong>
+            <div class="muted-xs">예상 이익 ${Math.round(period.annualProfit / 10000).toLocaleString('ko-KR')}만원 (${period.annualMarginPct.toFixed(1)}%)</div>
+          </div>
+        </div>
+      </section>
+
       <section class="panel-section">
         <div class="section-head">
           <h3>실시간 단위 경제성 (${scopeLabel})</h3>

@@ -29,11 +29,7 @@ export class TopBarUI {
     document.querySelectorAll('[data-view-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const viewId = btn.getAttribute('data-view-tab');
-        this.stateStore.ui.activeView = viewId;
-        this.stateStore.ui.selectedObject = null;
-        this.viewportManager.setView(viewId, 'iso');
-        this.updateViewTabs();
-        this.stateStore.notify('ui');
+        this.switchView(viewId);
       });
     });
 
@@ -65,6 +61,16 @@ export class TopBarUI {
       this.dataAdapter.injectIncident(scenario);
       this.elIncidentSelect.value = '';
     });
+  }
+
+  switchView(viewId) {
+    this.stateStore.ui.activeView = viewId;
+    this.stateStore.ui.selectedObject = null;
+    if (viewId !== 'dashboard') {
+      this.viewportManager.setView(viewId, 'iso');
+    }
+    this.updateViewTabs();
+    this.stateStore.notify('ui');
   }
 
   updateViewTabs() {

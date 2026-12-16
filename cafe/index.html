@@ -14,7 +14,8 @@
         <span class="brand-title">Store OS</span>
         <span class="brand-sub">무인 카페 3지점 통합 3D 관제</span>
         <nav class="view-tabs" aria-label="지점 뷰 전환">
-          <button class="view-tab is-active" data-view-tab="overview">전체 오버뷰</button>
+          <button class="view-tab" data-view-tab="dashboard">경영 대시보드</button>
+          <button class="view-tab is-active" data-view-tab="overview">3D 오버뷰</button>
           <button class="view-tab" data-view-tab="store-1">1호점 강남</button>
           <button class="view-tab" data-view-tab="store-2">2호점 신촌</button>
           <button class="view-tab" data-view-tab="store-3">3호점 래미안</button>
@@ -82,6 +83,9 @@
 
       <div id="viewport-canvas-wrap"></div>
       <div id="viewport-hover-tooltip" class="viewport-tooltip is-hidden"></div>
+
+      <!-- EXECUTIVE DASHBOARD VIEW (toggled when '경영 대시보드' tab is active) -->
+      <section id="dashboard-view" class="dashboard-view is-hidden" aria-label="통합 경영 대시보드"></section>
 
       <div class="viewport-legend">
         <span><i class="legend-dot dot-green"></i>구매 착석</span>
