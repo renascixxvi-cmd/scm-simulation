@@ -1125,6 +1125,113 @@ html, body {
   min-width: 0;
 }
 
+/* --- CEILING CCTV HUD OVERLAY --- */
+.cctv-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  border: 2px solid rgba(15, 23, 42, 0.35);
+  box-shadow: inset 0 0 60px rgba(15, 23, 42, 0.28);
+}
+
+.cctv-top-bar {
+  position: absolute;
+  top: 54px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cctv-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #ffffff;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cctv-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-red);
+  animation: cctv-blink 1.2s infinite;
+}
+
+@keyframes cctv-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.cctv-ts {
+  color: #cbd5e1;
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  padding-left: 8px;
+}
+
+.cctv-controls {
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.cctv-btn {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  padding: 5px 9px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cctv-btn.is-active {
+  background: var(--color-blue);
+  border-color: var(--color-blue);
+  color: #ffffff;
+}
+
+.cctv-close {
+  background: rgba(220, 38, 38, 0.9);
+  border-color: rgba(220, 38, 38, 0.9);
+  color: #ffffff;
+}
+
+.cctv-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(255, 255, 255, 0.72);
+  border-style: solid;
+}
+
+.cctv-corner.tl { top: 48px; left: 10px; border-width: 2px 0 0 2px; }
+.cctv-corner.tr { top: 48px; right: 10px; border-width: 2px 2px 0 0; }
+.cctv-corner.bl { bottom: 44px; left: 10px; border-width: 0 0 2px 2px; }
+.cctv-corner.br { bottom: 44px; right: 10px; border-width: 0 2px 2px 0; }
+
+.cctv-footer {
+  position: absolute;
+  bottom: 48px;
+  left: 16px;
+  padding: 4px 10px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 11px;
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 1240px) {
   .sim-layout {
     grid-template-columns: 1fr;

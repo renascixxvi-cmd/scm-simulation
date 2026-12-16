@@ -2,14 +2,14 @@
  * Application Bootstrapper — Unmanned Cafe 3-Store 3D Digital Twin & AI Autonomous Store OS
  */
 
-import { StateStore } from './core/stateStore.js?v=20261216-5';
-import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-5';
-import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-5';
-import { TopBarUI } from './ui/topBar.js?v=20261216-5';
-import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-5';
-import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-5';
-import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-5';
-import { SimulationViewUI } from './ui/simulationView.js?v=20261216-5';
+import { StateStore, formatSimTime } from './core/stateStore.js?v=20261216-6';
+import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-6';
+import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-6';
+import { TopBarUI } from './ui/topBar.js?v=20261216-6';
+import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-6';
+import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-6';
+import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-6';
+import { SimulationViewUI } from './ui/simulationView.js?v=20261216-6';
 
 function initApp() {
   const stateStore = new StateStore();
@@ -33,6 +33,29 @@ function initApp() {
 
   const dashboardEl = document.getElementById('dashboard-view');
   const simulationEl = document.getElementById('simulation-view');
+  const cctvOverlayEl = document.getElementById('cctv-hud-overlay');
+  const cctvToggleBtn = document.getElementById('btn-cctv-toggle');
+  const cctvCloseBtn = document.getElementById('btn-cctv-close');
+  const cctvLabelEl = document.getElementById('cctv-cam-label');
+  const cctvTsEl = document.getElementById('cctv-timestamp');
+  const cctvFooterEl = document.getElementById('cctv-footer-info');
+
+  const updateCctvHud = () => {
+    const active = viewport.cctvMode && stateStore.ui.activeView !== 'dashboard' && stateStore.ui.activeView !== 'simulation';
+    cctvOverlayEl.classList.toggle('is-hidden', !active);
+    cctvToggleBtn.classList.toggle('is-active', active);
+    if (!active) return;
+
+    const st = stateStore.stores[viewport.cctvStoreId] || stateStore.stores['store-1'];
+    const camNames = ['홀 전체', '카운터·자판기', '출입구·키오스크'];
+    cctvLabelEl.textContent = `CAM-0${viewport.cctvCamIndex + 1} · ${st.code} ${st.name} (${camNames[viewport.cctvCamIndex]})`;
+    cctvTsEl.textContent = `2026-12-16 ${formatSimTime(stateStore.simTimeSec)}`;
+    cctvFooterEl.textContent = `VISION EDGE · 익명 객체 추적 가동 중 · 재실 ${st.customers.length}명 (미결제 ${st.spatial.unpaidLongStayCount}명) · 실내 ${st.env.tempC.toFixed(1)}°C`;
+
+    document.querySelectorAll('[data-cctv-cam]').forEach((b) => {
+      b.classList.toggle('is-active', Number(b.getAttribute('data-cctv-cam')) === viewport.cctvCamIndex);
+    });
+  };
 
   const syncCenterView = (forceSimRender = false) => {
     const view = stateStore.ui.activeView;
@@ -42,6 +65,7 @@ function initApp() {
     simulationEl.classList.toggle('is-hidden', !isSim);
     if (isDash) dashboardView.render(true);
     if (isSim && forceSimRender) simulationView.render();
+    updateCctvHud();
   };
 
   // Visualization layer toggles (top-left of 3D viewport)
@@ -61,6 +85,38 @@ function initApp() {
     btn.addEventListener('click', () => {
       const preset = btn.getAttribute('data-cam-preset');
       viewport.setCameraPreset(preset);
+      updateCctvHud();
+    });
+  });
+
+  // Ceiling CCTV View toggle & camera switcher
+  cctvToggleBtn.addEventListener('click', () => {
+    if (viewport.cctvMode) {
+      viewport.exitCctvMode();
+    } else {
+      const targetStoreId = stateStore.ui.activeView.startsWith('store-')
+        ? stateStore.ui.activeView
+        : 'store-1';
+      if (stateStore.ui.activeView === 'overview') {
+        stateStore.ui.activeView = targetStoreId;
+        topBar.updateViewTabs();
+      }
+      viewport.enterCctvMode(targetStoreId, 0);
+    }
+    updateCctvHud();
+    inspector.render(true);
+  });
+
+  cctvCloseBtn.addEventListener('click', () => {
+    viewport.exitCctvMode();
+    updateCctvHud();
+  });
+
+  document.querySelectorAll('[data-cctv-cam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const camIdx = Number(btn.getAttribute('data-cctv-cam'));
+      viewport.enterCctvMode(viewport.cctvStoreId, camIdx);
+      updateCctvHud();
     });
   });
 

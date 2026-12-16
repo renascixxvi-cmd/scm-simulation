@@ -122,6 +122,14 @@ export class ViewportManager {
     this.spherical = { radius: 36, theta: 0.12, phi: 0.94 };
     this.sphericalGoal = { radius: 36, theta: 0.12, phi: 0.94 };
 
+    // Ceiling CCTV Camera Mode state
+    this.cctvMode = false;
+    this.cctvStoreId = 'store-1';
+    this.cctvCamIndex = 0;
+    this.cctvPosGoal = new THREE.Vector3();
+    this.cctvLookGoal = new THREE.Vector3();
+    this.fovGoal = 38;
+
     // Pointer interaction
     this.isDragging = false;
     this.dragButton = 0;
@@ -217,6 +225,8 @@ export class ViewportManager {
   }
 
   setView(viewId, preset = 'iso') {
+    this.cctvMode = false;
+    this.fovGoal = 38;
     if (viewId === 'overview') {
       this.camTargetGoal.set(0, 0.2, 0.2);
       if (preset === 'top') {
@@ -239,6 +249,52 @@ export class ViewportManager {
 
   setCameraPreset(preset) {
     this.setView(this.stateStore.ui.activeView, preset);
+  }
+
+  /**
+   * Enter interior ceiling CCTV camera mode for a given store & camera angle (0: Hall, 1: Counter/Vending, 2: Entrance/Kiosk)
+   */
+  enterCctvMode(storeId, camIndex = 0) {
+    const cfg = STORE_CONFIGS.find((c) => c.id === storeId) || STORE_CONFIGS[0];
+    this.cctvMode = true;
+    this.cctvStoreId = cfg.id;
+    this.cctvCamIndex = camIndex;
+    this.fovGoal = 66; // Wide-angle security CCTV lens
+
+    const ox = cfg.overviewOffset.x;
+    const oz = cfg.overviewOffset.z;
+    const hw = cfg.dimensions.width / 2 - 0.25;
+    const hd = cfg.dimensions.depth / 2 - 0.25;
+    const cy = cfg.dimensions.height * 0.78;
+
+    const presets = [
+      // CAM 1: Full Hall wide-angle from front-right ceiling corner
+      {
+        pos: [ox + hw, cy, oz + hd],
+        look: [ox - hw * 0.35, 0.85, oz - hd * 0.35],
+      },
+      // CAM 2: Counter, Coffee Machines & Multi-Vending Machine angle
+      {
+        pos: [ox + hw * 0.85, cy, oz - hd * 0.1],
+        look: [ox + cfg.layout.counter.x * 0.85, 1.05, oz + cfg.layout.counter.z * 0.8],
+      },
+      // CAM 3: Entrance Door, Kiosk Queue & Trash angle
+      {
+        pos: [ox - hw * 0.85, cy, oz - hd * 0.6],
+        look: [ox + cfg.layout.door.x * 0.5, 0.85, oz + hd * 0.75],
+      },
+    ];
+
+    const chosen = presets[camIndex % presets.length];
+    this.cctvPosGoal.set(...chosen.pos);
+    this.cctvLookGoal.set(...chosen.look);
+  }
+
+  exitCctvMode() {
+    if (!this.cctvMode) return;
+    this.cctvMode = false;
+    this.fovGoal = 38;
+    this.setView(this.stateStore.ui.activeView === 'overview' ? 'overview' : this.cctvStoreId, 'iso');
   }
 
   getAllClickables() {
@@ -299,20 +355,31 @@ export class ViewportManager {
     this.lastFrameMs = nowMs;
     this.elapsedSec += dtRealSec;
 
-    // Smooth camera damping
+    // Smooth camera damping (Orbit vs Ceiling CCTV mode)
     const damp = Math.min(1, dtRealSec * 6.5);
-    this.camTarget.lerp(this.camTargetGoal, damp);
-    this.spherical.radius += (this.sphericalGoal.radius - this.spherical.radius) * damp;
-    this.spherical.theta += (this.sphericalGoal.theta - this.spherical.theta) * damp;
-    this.spherical.phi += (this.sphericalGoal.phi - this.spherical.phi) * damp;
+    if (Math.abs(this.camera.fov - this.fovGoal) > 0.05) {
+      this.camera.fov += (this.fovGoal - this.camera.fov) * damp;
+      this.camera.updateProjectionMatrix();
+    }
 
-    const sinPhi = Math.sin(this.spherical.phi);
-    this.camera.position.set(
-      this.camTarget.x + this.spherical.radius * sinPhi * Math.sin(this.spherical.theta),
-      this.camTarget.y + this.spherical.radius * Math.cos(this.spherical.phi),
-      this.camTarget.z + this.spherical.radius * sinPhi * Math.cos(this.spherical.theta)
-    );
-    this.camera.lookAt(this.camTarget);
+    if (this.cctvMode) {
+      this.camera.position.lerp(this.cctvPosGoal, damp);
+      this.camTarget.lerp(this.cctvLookGoal, damp);
+      this.camera.lookAt(this.camTarget);
+    } else {
+      this.camTarget.lerp(this.camTargetGoal, damp);
+      this.spherical.radius += (this.sphericalGoal.radius - this.spherical.radius) * damp;
+      this.spherical.theta += (this.sphericalGoal.theta - this.spherical.theta) * damp;
+      this.spherical.phi += (this.sphericalGoal.phi - this.spherical.phi) * damp;
+
+      const sinPhi = Math.sin(this.spherical.phi);
+      this.camera.position.set(
+        this.camTarget.x + this.spherical.radius * sinPhi * Math.sin(this.spherical.theta),
+        this.camTarget.y + this.spherical.radius * Math.cos(this.spherical.phi),
+        this.camTarget.z + this.spherical.radius * sinPhi * Math.cos(this.spherical.theta)
+      );
+      this.camera.lookAt(this.camTarget);
+    }
 
     // Animate selection reticle pulse
     if (this.stateStore.ui.selectedObject) {

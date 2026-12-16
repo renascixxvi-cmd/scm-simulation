@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Store OS — 무인 카페 3개 지점 통합 3D 디지털 트윈 및 AI 자율 관제</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261216-5" />
+  <link rel="stylesheet" href="./css/style.css?v=20261216-6" />
 </head>
 <body>
   <div class="app-shell">
@@ -63,6 +63,7 @@
         <div class="tool-group" aria-label="카메라 프리셋">
           <button class="tool-btn" data-cam-preset="iso">아이소메트릭</button>
           <button class="tool-btn" data-cam-preset="top">탑다운</button>
+          <button id="btn-cctv-toggle" class="tool-btn" data-cctv-toggle="true">CCTV 보기</button>
         </div>
       </div>
 
@@ -72,6 +73,30 @@
 
       <div id="viewport-canvas-wrap"></div>
       <div id="viewport-hover-tooltip" class="viewport-tooltip is-hidden"></div>
+
+      <!-- CCTV CEILING CAMERA HUD OVERLAY -->
+      <div id="cctv-hud-overlay" class="cctv-overlay is-hidden" aria-label="실시간 CCTV 화면">
+        <div class="cctv-top-bar">
+          <div class="cctv-rec-badge">
+            <span class="cctv-rec-dot"></span>
+            <strong id="cctv-cam-label">CAM-01 · 1호점 강남역 오피스점</strong>
+            <span id="cctv-timestamp" class="cctv-ts">2026-12-16 11:30</span>
+          </div>
+          <div class="cctv-controls">
+            <button class="cctv-btn is-active" data-cctv-cam="0">CAM 1 홀 전체</button>
+            <button class="cctv-btn" data-cctv-cam="1">CAM 2 카운터·자판기</button>
+            <button class="cctv-btn" data-cctv-cam="2">CAM 3 출입구·키오스크</button>
+            <button id="btn-cctv-close" class="cctv-btn cctv-close">CCTV 닫기</button>
+          </div>
+        </div>
+        <div class="cctv-corner tl"></div>
+        <div class="cctv-corner tr"></div>
+        <div class="cctv-corner bl"></div>
+        <div class="cctv-corner br"></div>
+        <div id="cctv-footer-info" class="cctv-footer">
+          VISION EDGE · 익명 객체 추적 가동 중
+        </div>
+      </div>
 
       <!-- EXECUTIVE DASHBOARD VIEW (toggled when '경영 대시보드' tab is active) -->
       <section id="dashboard-view" class="dashboard-view is-hidden" aria-label="통합 경영 대시보드"></section>
@@ -156,6 +181,6 @@
   </div>
 
   <script src="./vendor/three.r128.min.js"></script>
-  <script type="module" src="./js/main.js?v=20261216-5"></script>
+  <script type="module" src="./js/main.js?v=20261216-6"></script>
 </body>
 </html>
