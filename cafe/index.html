@@ -19,6 +19,7 @@
           <button class="view-tab" data-view-tab="store-1">1호점 강남</button>
           <button class="view-tab" data-view-tab="store-2">2호점 신촌</button>
           <button class="view-tab" data-view-tab="store-3">3호점 래미안</button>
+          <button class="view-tab" data-view-tab="simulation">예측 시뮬레이션</button>
         </nav>
       </div>
 
@@ -47,18 +48,6 @@
         <button class="btn btn-xs is-active" data-speed="1">1x</button>
         <button class="btn btn-xs" data-speed="5">5x</button>
         <button class="btn btn-xs" data-speed="20">20x</button>
-
-        <div class="incident-group">
-          <select id="select-incident" class="select-sm" aria-label="돌발 상황 시나리오">
-            <option value="">돌발 상황 주입...</option>
-            <option value="heatwave_peak">폭염 + 피크타임 급증</option>
-            <option value="cup_jam">1호점 머신 컵 걸림(E-402)</option>
-            <option value="ice_outage">1호점 제빙기 가동 중단</option>
-            <option value="crowd_co2_trash">2호점 CO2·쓰레기통 임계</option>
-            <option value="night_loiter">3호점 비구매 장기 체류</option>
-          </select>
-          <button id="btn-inject-incident" class="btn btn-xs btn-danger">주입</button>
-        </div>
       </div>
     </header>
 
@@ -86,6 +75,9 @@
 
       <!-- EXECUTIVE DASHBOARD VIEW (toggled when '경영 대시보드' tab is active) -->
       <section id="dashboard-view" class="dashboard-view is-hidden" aria-label="통합 경영 대시보드"></section>
+
+      <!-- PREDICTIVE SIMULATION VIEW (toggled when '예측 시뮬레이션' tab is active) -->
+      <section id="simulation-view" class="dashboard-view is-hidden" aria-label="예측 시뮬레이션"></section>
 
       <div class="viewport-legend">
         <span><i class="legend-dot dot-green"></i>구매 착석</span>

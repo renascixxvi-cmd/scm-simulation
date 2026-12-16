@@ -9,6 +9,7 @@ import { TopBarUI } from './ui/topBar.js';
 import { InspectorPanelUI } from './ui/inspectorPanel.js';
 import { TimelineDvrUI } from './ui/timelineDvr.js';
 import { DashboardViewUI } from './ui/dashboardView.js';
+import { SimulationViewUI } from './ui/simulationView.js';
 
 function initApp() {
   const stateStore = new StateStore();
@@ -26,15 +27,21 @@ function initApp() {
   const dashboardView = new DashboardViewUI(stateStore, broker.financeEngine, (targetViewId) => {
     topBar.switchView(targetViewId);
   });
+  const simulationView = new SimulationViewUI(stateStore, broker, (targetViewId) => {
+    topBar.switchView(targetViewId);
+  });
 
   const dashboardEl = document.getElementById('dashboard-view');
+  const simulationEl = document.getElementById('simulation-view');
 
-  const syncCenterView = () => {
-    const isDash = stateStore.ui.activeView === 'dashboard';
+  const syncCenterView = (forceSimRender = false) => {
+    const view = stateStore.ui.activeView;
+    const isDash = view === 'dashboard';
+    const isSim = view === 'simulation';
     dashboardEl.classList.toggle('is-hidden', !isDash);
-    if (isDash) {
-      dashboardView.render(true);
-    }
+    simulationEl.classList.toggle('is-hidden', !isSim);
+    if (isDash) dashboardView.render(true);
+    if (isSim && forceSimRender) simulationView.render();
   };
 
   // Visualization layer toggles (top-left of 3D viewport)
@@ -62,7 +69,7 @@ function initApp() {
     topBar.render();
     timelineDvr.render();
     inspector.render(channel !== 'tick');
-    syncCenterView();
+    syncCenterView(channel !== 'tick');
     if (stateStore.ui.activeView === 'dashboard') {
       dashboardView.render(channel !== 'tick');
     }
@@ -72,7 +79,7 @@ function initApp() {
   topBar.render();
   timelineDvr.render();
   inspector.render(true);
-  syncCenterView();
+  syncCenterView(true);
 }
 
 function updateLayerHint(layer) {

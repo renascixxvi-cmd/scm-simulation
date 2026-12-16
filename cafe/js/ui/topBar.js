@@ -18,8 +18,6 @@ export class TopBarUI {
     this.elAlerts = document.getElementById('kpi-alerts');
     this.elClock = document.getElementById('sim-clock');
     this.elPlayBtn = document.getElementById('btn-play-pause');
-    this.elIncidentSelect = document.getElementById('select-incident');
-    this.elInjectBtn = document.getElementById('btn-inject-incident');
 
     this.bindEvents();
   }
@@ -53,20 +51,12 @@ export class TopBarUI {
         );
       });
     });
-
-    // Incident injection
-    this.elInjectBtn.addEventListener('click', () => {
-      const scenario = this.elIncidentSelect.value;
-      if (!scenario) return;
-      this.dataAdapter.injectIncident(scenario);
-      this.elIncidentSelect.value = '';
-    });
   }
 
   switchView(viewId) {
     this.stateStore.ui.activeView = viewId;
     this.stateStore.ui.selectedObject = null;
-    if (viewId !== 'dashboard') {
+    if (viewId !== 'dashboard' && viewId !== 'simulation') {
       this.viewportManager.setView(viewId, 'iso');
     }
     this.updateViewTabs();

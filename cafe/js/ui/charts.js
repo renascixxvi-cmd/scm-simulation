@@ -308,3 +308,80 @@ export function drawMonthlyProjectionChart(canvas, dailySeries) {
     ctx.fillText(dailySeries[idx].label, x, h - 8);
   });
 }
+
+/**
+ * What-If Predictive Simulation 3-Line Comparison Chart
+ * - Slate dashed : Current Live Baseline trend
+ * - Red solid    : Scenario without AI intervention
+ * - Blue solid   : Scenario with AI Autonomous Ops active
+ */
+export function drawSimulationCompareChart(canvas, series) {
+  if (!canvas || !series || series.length < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 560;
+  const h = canvas.clientHeight || 200;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const padL = 54;
+  const padR = 16;
+  const padT = 18;
+  const padB = 26;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+
+  const allVals = series.flatMap((p) => [p.baseline, p.noAi, p.withAi]);
+  const minVal = Math.min(0, ...allVals);
+  const maxVal = Math.max(10000, ...allVals) * 1.1;
+  const span = Math.max(1, maxVal - minVal);
+
+  // Horizontal grid
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 3; i++) {
+    const y = padT + (plotH * i) / 3;
+    const val = maxVal - (span * i) / 3;
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(formatManWon(val), padL - 6, y + 3);
+  }
+
+  const plotLine = (key, color, dashed = false, width = 2) => {
+    ctx.save();
+    if (dashed) ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    series.forEach((p, i) => {
+      const x = padL + (plotW * i) / (series.length - 1);
+      const y = padT + plotH - ((p[key] - minVal) / span) * plotH;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  plotLine('baseline', '#64748b', true, 1.8);
+  plotLine('noAi', '#dc2626', false, 2.0);
+  plotLine('withAi', '#2563eb', false, 2.4);
+
+  // X labels
+  ctx.fillStyle = '#64748b';
+  ctx.font = '10px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  series.forEach((p, i) => {
+    if (i === 0 || i === series.length - 1 || i % Math.ceil(series.length / 5) === 0) {
+      const x = padL + (plotW * i) / (series.length - 1);
+      ctx.fillText(p.label, x, h - 8);
+    }
+  });
+}
