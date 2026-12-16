@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>중소 제조공장 손익·생존 리허설 | 3D 스마트 공장 디지털 트윈</title>
+  <title>화장품·생활용품 OEM/ODM 스마트 공장 시뮬레이터 | 3D 디지털 트윈 &amp; 경우의 수 검증</title>
   <link rel="stylesheet" href="factory.css" />
   <script src="../vendor/three.r128.min.js"></script>
 </head>
@@ -11,52 +11,52 @@
   <!-- TOP HEADER -->
   <header class="fac-header">
     <div class="fac-brand-wrap">
-      <div class="fac-brand-badge">🏭</div>
+      <div class="fac-brand-badge">🧴</div>
       <div>
-        <h1 class="fac-brand-title">중소 제조공장 손익·생존 리허설</h1>
-        <p class="fac-brand-sub">교대제 · 원가 · 설비 가동률(OEE) · 납기 · 현금흐름(DSO) 전수 검증 도구</p>
+        <h1 class="fac-brand-title">화장품·생활용품 OEM/ODM 스마트 공장 시뮬레이터</h1>
+        <p class="fac-brand-sub">실제 공장 데이터 입력 → 3층 3D 가동 시뮬레이션 → 270개 현장 경우의 수 · 흑자도산 임계점 전수 검증</p>
       </div>
     </div>
     <div class="fac-header-actions">
-      <button id="btn-export-csv" class="btn" type="button">📥 CSV 보고서</button>
-      <a class="fac-nav-link" href="../index.html">🎓 3D 공급망 학습실로 이동 ↗</a>
+      <button id="btn-export-csv" class="btn" type="button">📥 전체 경우의 수 CSV</button>
+      <a class="fac-nav-link" href="../index.html">🎓 3D 공급망 학습실 ↗</a>
     </div>
   </header>
 
   <div class="fac-shell">
-    <!-- LEFT SIDEBAR: FACTORY INPUTS -->
+    <!-- LEFT SIDEBAR: REAL FACTORY INPUT DATA -->
     <aside class="fac-sidebar">
       <div>
-        <h2 class="sb-section-title">1. 공장 업종 프리셋</h2>
+        <h2 class="sb-section-title">1. 화장품 OEM 품목(SKU) 샘플 데이터</h2>
         <div id="preset-list" class="preset-grid"></div>
       </div>
 
       <div class="input-group">
-        <h2 class="sb-section-title">2. 수익 · 원가 · 고정비</h2>
+        <h2 class="sb-section-title">2. 실제 단가 · 원부자재 · 고정비</h2>
         <div class="field-grid-2">
           <div class="field">
             <label for="inp-price">납품단가 <span class="unit">(원/EA)</span></label>
             <input id="inp-price" type="number" min="100" step="500" class="tabular" />
           </div>
           <div class="field">
-            <label for="inp-material">원재료비 <span class="unit">(원/EA)</span></label>
-            <input id="inp-material" type="number" min="0" step="500" class="tabular" />
+            <label for="inp-material">원료·용기 원가 <span class="unit">(원/EA)</span></label>
+            <input id="inp-material" type="number" min="0" step="200" class="tabular" />
           </div>
         </div>
         <div class="field-grid-2">
           <div class="field">
             <label for="inp-order">일 평균 수주 <span class="unit">(EA/영업일)</span></label>
-            <input id="inp-order" type="number" min="1" step="10" class="tabular" />
+            <input id="inp-order" type="number" min="1" step="20" class="tabular" />
           </div>
           <div class="field">
-            <label for="inp-fixed">월 고정비 <span class="unit">(만원/월)</span></label>
+            <label for="inp-fixed">월 공장 고정비 <span class="unit">(만원/월)</span></label>
             <input id="inp-fixed" type="number" min="0" step="100" class="tabular" />
           </div>
         </div>
       </div>
 
       <div class="input-group">
-        <h2 class="sb-section-title">3. 교대제 · 설비 · 납기</h2>
+        <h2 class="sb-section-title">3. 교대제 · 충진 설비 · 품질</h2>
         <div class="field">
           <label>공장 교대제 <span class="unit">(일 가동시간)</span></label>
           <div id="shift-seg" class="shift-seg">
@@ -67,18 +67,18 @@
         </div>
         <div class="field-grid-2">
           <div class="field">
-            <label for="inp-hourly">시간당 능력 <span class="unit">(EA/시간)</span></label>
-            <input id="inp-hourly" type="number" min="1" step="1" class="tabular" />
+            <label for="inp-hourly">시간당 충진능력 <span class="unit">(EA/시간)</span></label>
+            <input id="inp-hourly" type="number" min="1" step="5" class="tabular" />
           </div>
           <div class="field">
-            <label for="inp-oee">설비 OEE <span class="unit">(%)</span></label>
+            <label for="inp-oee">설비 OEE <span class="unit">(CIP포함 %)</span></label>
             <input id="inp-oee" type="number" min="25" max="98" step="1" class="tabular" />
           </div>
         </div>
         <div class="field-grid-2">
           <div class="field">
-            <label for="inp-defect">불량률 <span class="unit">(%)</span></label>
-            <input id="inp-defect" type="number" min="0" max="35" step="0.5" class="tabular" />
+            <label for="inp-defect">불량률 <span class="unit">(용기·라벨 %)</span></label>
+            <input id="inp-defect" type="number" min="0" max="35" step="0.2" class="tabular" />
           </div>
           <div class="field">
             <label for="inp-labor">1교대 인건비 <span class="unit">(만원/일)</span></label>
@@ -87,15 +87,15 @@
         </div>
         <div class="field">
           <label for="inp-penalty">납기지연 패널티 · 긴급 외주비 <span class="unit">(원/EA)</span></label>
-          <input id="inp-penalty" type="number" min="0" step="500" class="tabular" />
+          <input id="inp-penalty" type="number" min="0" step="200" class="tabular" />
         </div>
         <label class="checkbox-row">
           <input id="chk-line3" type="checkbox" />
-          <span>2층 조립 3라인 증설 (+25% 능력 · 3D 즉시 반영)</span>
+          <span>2층 충진·캡핑 3라인 증설 (+25% 능력 · 3D 즉시 반영)</span>
         </label>
         <label class="checkbox-row">
           <input id="chk-aoi" type="checkbox" />
-          <span>3층 AOI 광학검사 자동화 (불량 감소 · 3D 반영)</span>
+          <span>3층 비전·이물 AOI 검사 자동화 (불량 감소 · 3D 반영)</span>
         </label>
       </div>
 
@@ -107,35 +107,35 @@
         </div>
         <div class="field-grid-2">
           <div class="field">
-            <label for="inp-dso">대금 회수일 DSO <span class="unit">(일)</span></label>
+            <label for="inp-dso">브랜드사 결제 DSO <span class="unit">(일)</span></label>
             <input id="inp-dso" type="number" min="0" max="120" step="5" class="tabular" />
           </div>
           <div class="field">
-            <label for="inp-dpo">자재 지급일 DPO <span class="unit">(일)</span></label>
+            <label for="inp-dpo">원부자재 지급 DPO <span class="unit">(일)</span></label>
             <input id="inp-dpo" type="number" min="0" max="120" step="5" class="tabular" />
           </div>
         </div>
         <label class="checkbox-row">
           <input id="chk-newline" type="checkbox" />
-          <span>신규 라인/신규 계약 모드 (기존 매출채권 유입 0원으로 가정)</span>
+          <span>신규 라인/신규 브랜드 계약 (초기 채권 유입 0원)</span>
         </label>
       </div>
     </aside>
 
     <!-- RIGHT MAIN DASHBOARD -->
     <main class="fac-main">
-      <!-- SECTION 0: REAL-TIME 3-STORY 3D SMART FACTORY DIGITAL TWIN -->
+      <!-- SECTION 0: REAL-TIME 3-STORY COSMETICS OEM 3D DIGITAL TWIN -->
       <section class="card twin-card">
         <div class="twin-toolbar">
           <div>
-            <h2 class="card-title">🏭 실시간 3층 스마트 제조공장 3D 디지털 트윈</h2>
-            <p class="card-sub">1F 원재료·CNC 가공 → 2F 정밀 조립 병렬 라인 → 3F AOI 광학검사·로봇 포장·관제실이 실제 수치와 실시간 연동됩니다.</p>
+            <h2 class="card-title">🏭 실시간 3층 화장품 OEM/ODM 공장 3D 디지털 트윈</h2>
+            <p class="card-sub">1F 원료·진공유화 배합탱크 → 2F ISO 22716 충진·캡핑·라벨링 → 3F 비전 AOI·로봇포장·관제실이 실제 수치와 실시간 연동됩니다.</p>
           </div>
           <div class="twin-btn-group">
             <button type="button" class="btn btn-sm active" data-cam="all">전체 3층</button>
-            <button type="button" class="btn btn-sm" data-cam="1f">1F 가공·입고</button>
-            <button type="button" class="btn btn-sm" data-cam="2f">2F 정밀 조립</button>
-            <button type="button" class="btn btn-sm" data-cam="3f">3F 검사·포장</button>
+            <button type="button" class="btn btn-sm" data-cam="1f">1F 원료·배합</button>
+            <button type="button" class="btn btn-sm" data-cam="2f">2F 충진·캡핑</button>
+            <button type="button" class="btn btn-sm" data-cam="3f">3F AOI·포장</button>
             <button id="btn-cutaway" type="button" class="btn btn-sm active">외벽 절개 ON</button>
           </div>
         </div>
@@ -145,24 +145,34 @@
           <div class="twin-hud-top">
             <div class="twin-hud-pill">
               <span id="twin-hud-dot" class="twin-hud-dot"></span>
-              <span id="twin-hud-status">정상 가동 · 2교대(16h) · OEE 78% · 2F 2라인</span>
+              <span id="twin-hud-status">정상 가동 · Day 1 · 1교대(8h) · OEE 74%</span>
             </div>
-            <div class="twin-hud-pill tabular" id="twin-hud-cap">일 능력 133 EA / 수주 120 EA</div>
+            <div class="twin-hud-pill tabular" id="twin-hud-cap">일 능력 464 EA / 수주 480 EA</div>
           </div>
           <div class="twin-hud-bottom">
             <span class="twin-legend">드래그: 회전 · 우클릭/Shift+드래그: 이동 · 휠: 줌</span>
-            <span class="twin-legend">🟢 정상 가동 · 🟠 부하/현금 주의 · 🔴 설비 정지/위기</span>
+            <span class="twin-legend">🟢 정상 가동 · 🟠 부하/현금 주의 · 🔴 용기중단/고장 · ⚪ 주말 휴무</span>
           </div>
         </div>
 
+        <!-- LIVE 90-DAY FACTORY PLAYBACK BAR -->
+        <div class="playback-bar">
+          <button id="btn-play-90d" type="button" class="btn btn-sm btn-primary">▶ 90일 가동 재생</button>
+          <button id="btn-step-day" type="button" class="btn btn-sm">+1일</button>
+          <button id="btn-reset-day" type="button" class="btn btn-sm">Day 1</button>
+          <input id="sld-day" class="playback-slider" type="range" min="1" max="90" value="1" />
+          <span id="lbl-day-readout" class="playback-readout tabular">Day 1 (평일) · 보유현금 8,000만원 · 누적손익 0원</span>
+        </div>
+
+        <!-- COSMETICS OEM REAL CRISIS SIMULATOR BAR -->
         <div class="crisis-preview-bar">
-          <span style="font-size:12px; font-weight:800; color:var(--text-sub);">⚡ 3D 현장 위기 미리보기:</span>
+          <span style="font-size:12px; font-weight:800; color:var(--text-sub);">⚡ 현장 상황 즉시 시뮬레이션:</span>
           <button type="button" class="btn btn-sm active-crisis" data-preview-crisis="baseline">정상 가동</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="oee_drop">설비 고장 (OEE -20%p)</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="supply_stop">5일 생산 중단</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="demand_spike">수주 +35% 급증</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="quality_claim">불량률 +6%p 급증</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="dso_delay">결제 +25일 지연</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="promo_surge">올리브영·프로모션 +45%</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="cip_loss">CIP 세척 폭증 (-18%p)</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="bottle_delay">용기·펌프 5일 중단</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="qc_claim">미생물·라벨 불량 +6%p</button>
+          <button type="button" class="btn btn-sm" data-preview-crisis="dso_delay">브랜드 결제 +25일 지연</button>
         </div>
       </section>
 
@@ -171,7 +181,7 @@
         <div class="card-head">
           <div>
             <h2 class="card-title">1. 현재 공장 월간 손익(P&amp;L) · 90일 현금흐름 진단</h2>
-            <p class="card-sub">좌측 숫자를 바꾸는 즉시 영업이익, 손익분기(BEP), 교대제 효율과 흑자도산 위험을 계산합니다.</p>
+            <p class="card-sub">좌측 데이터를 수정하면 영업이익, 손익분기(BEP), 교대제 효율, 그리고 아래 전체 경우의 수가 즉시 재계산됩니다.</p>
           </div>
           <span id="badge-health" class="pill pill-ok">정상 운영</span>
         </div>
@@ -208,41 +218,86 @@
         </div>
       </section>
 
-      <!-- SECTION 2: AI BANKRUPTCY ARCHITECT x FACTORY DEFENSE LOOP -->
+      <!-- SECTION 2: INTERACTIVE ALL-CASES MATRIX EXPLORER -->
       <section class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">2. AI 파산 설계자 × 공장 방어 리허설 (코드 100% 검증)</h2>
-            <p class="card-sub">위기 10종+ × 공장 방어안 18종 = 수백 개 조합의 90일 생존율과 최악의 10%(P10) 손익을 전수 검증합니다.</p>
+            <h2 class="card-title">2. 📊 입력 데이터 기반 전체 경우의 수 탐색기 (위기 10종 × 운영·설비 조합)</h2>
+            <p class="card-sub">현재 입력한 숫자로 발생할 수 있는 모든 경우의 수를 한눈에 비교합니다. <strong>아무 칸이나 클릭하면 해당 경우의 수가 3D 공장 + 90일 차트에 즉시 재현</strong>됩니다.</p>
           </div>
-          <span id="stress-meta-badge" class="pill pill-indigo">대기 중</span>
+          <span id="cases-count-badge" class="pill pill-blue">270개 경우의 수 실시간 산출</span>
+        </div>
+
+        <div id="cases-matrix-wrap" class="matrix-wrap"></div>
+
+        <div class="cases-filter-bar">
+          <div class="twin-btn-group">
+            <button type="button" class="btn btn-sm active" data-case-filter="all">전체 보기</button>
+            <button type="button" class="btn btn-sm" data-case-filter="survived">생존만</button>
+            <button type="button" class="btn btn-sm" data-case-filter="bankrupt">파산(흑자도산)만</button>
+            <button type="button" class="btn btn-sm" data-case-filter="profitable">90일 흑자만</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="cases-filter-summary" style="font-size:12px; font-weight:700; color:var(--text-muted);"></span>
+            <select id="sel-cases-sort" class="cases-select">
+              <option value="profit_desc">90일 영업이익 높은순</option>
+              <option value="profit_asc">90일 영업이익 낮은순 (최악순)</option>
+              <option value="cash_asc">최저 현금 위험순</option>
+              <option value="fill_desc">납기 충족률 높은순</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="overflow-x:auto; max-height:310px; overflow-y:auto; border:1px solid var(--border); border-radius:10px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>운영·설비 전략</th>
+                <th>현장 위기 상황</th>
+                <th>생존 결과</th>
+                <th>90일 영업이익</th>
+                <th>최저 보유현금</th>
+                <th>납기 충족률</th>
+                <th>3D 재현</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-all-cases"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SECTION 3: AI ADVERSARIAL BATTLE LOOP & DECISION CLIFF -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">3. AI 파산 설계자 × 공장 설계자 적대적 공방 &amp; 의사결정 절벽</h2>
+            <p class="card-sub">자연어로 우리 화장품 OEM 공장 상황을 설명하거나 Gemini API 키를 연결해 맞춤 극한 위기까지 함께 검증합니다.</p>
+          </div>
+          <span id="stress-meta-badge" class="pill pill-indigo">자동 분석 완료</span>
         </div>
 
         <div class="ai-brief-box">
           <div class="ai-examples">
-            <span style="font-size:12px; font-weight:800; color:#3730a3;">예시 불러오기:</span>
-            <button type="button" class="btn btn-sm" data-brief="auto_cnc">자동차 부품 CNC</button>
-            <button type="button" class="btn btn-sm" data-brief="cosmetics_oem">화장품 OEM</button>
-            <button type="button" class="btn btn-sm" data-brief="food_plant">식품·음료 공장</button>
+            <span style="font-size:12px; font-weight:800; color:#3730a3;">화장품 OEM 브리핑 예시:</span>
+            <button type="button" class="btn btn-sm" data-brief="skincare_serum">기초 세럼 OEM</button>
+            <button type="button" class="btn btn-sm" data-brief="color_cushion">색조 쿠션 다품종</button>
+            <button type="button" class="btn btn-sm" data-brief="body_maskpack">바디·마스크팩 대량</button>
           </div>
           <div class="field">
-            <textarea id="txt-brief" rows="2" placeholder="우리 공장 조건과 걱정되는 위기를 자연어로 입력하세요. (예: 납품단가 48,000원, 원재료 19,500원, DSO 45일인데 원가 급등과 결제 지연이 겹치면 버틸 수 있을까요?)"></textarea>
+            <textarea id="txt-brief" rows="2" placeholder="우리 화장품 OEM 공장 조건과 걱정되는 위기를 자연어로 입력하세요. (예: 단가 12,500원, 원가 5,200원, 일 수주 480개인데 올리브영 프로모션 급증과 펌프 통관 지연이 겹치면?)"></textarea>
           </div>
           <div class="ai-controls-row">
-            <input id="inp-gemini-key" class="ai-key-input" type="password" autocomplete="off" placeholder="(선택) Gemini API 키 입력 시 맞춤 위기 3종 추가 설계" />
+            <input id="inp-gemini-key" class="ai-key-input" type="password" autocomplete="off" placeholder="(선택) Gemini API 키 입력 시 화장품 OEM 맞춤 위기 3종 추가 설계" />
             <button id="btn-test-key" class="btn btn-sm" type="button">키 테스트</button>
             <span id="gemini-status" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">미입력 (내장 설계자 사용)</span>
-            <button id="btn-run-stress" class="btn btn-indigo" type="button" style="margin-left:auto;">🚀 리허설 전수 검증 실행</button>
+            <button id="btn-run-stress" class="btn btn-indigo" type="button" style="margin-left:auto;">🚀 AI 브리핑 반영 &amp; 재검증</button>
           </div>
         </div>
 
-        <div id="stress-verdict" class="status-banner info" style="margin-top:14px;">
-          상단의 <strong>[🚀 리허설 전수 검증 실행]</strong>을 누르면 현재 공장 조건과 방어 전략 조합을 10종 이상의 위기에 대해 90일간 전수 검증합니다.
-        </div>
+        <div id="stress-verdict" class="status-banner info" style="margin-top:14px;"></div>
 
-        <div id="stress-results-wrap" class="hidden" style="margin-top:16px;">
+        <div id="stress-results-wrap" style="margin-top:14px;">
           <div id="battle-rounds" class="battle-rounds" style="margin-bottom:16px;"></div>
-
           <div id="stress-kpis" class="kpi-grid" style="margin-bottom:16px;"></div>
 
           <div class="split-2">
@@ -260,8 +315,8 @@
 
           <div style="margin-top:18px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-              <strong style="font-size:13.5px;">TOP 5 최강 공장 방어 전략 (생존율 · P10 수익 기준)</strong>
-              <span style="font-size:11.5px; color:var(--text-muted);">[공장에 적용] 클릭 시 좌측 조건에 즉시 반영</span>
+              <strong style="font-size:13.5px;">TOP 5 최강 화장품 OEM 방어 전략 (생존율 · P10 수익 기준)</strong>
+              <span style="font-size:11.5px; color:var(--text-muted);">[공장에 적용] 클릭 시 좌측 조건 + 3D 설비에 즉시 반영</span>
             </div>
             <div style="overflow-x:auto;">
               <table class="data-table">
@@ -283,12 +338,12 @@
         </div>
       </section>
 
-      <!-- SECTION 3: DECISION THRESHOLDS & FIELD CHECKLIST -->
+      <!-- SECTION 4: DECISION THRESHOLDS & FIELD CHECKLIST -->
       <section class="card">
         <div class="card-head">
           <div>
-            <h2 class="card-title">3. 계약·증설 전 현장 확인 임계점 &amp; 실사 체크리스트</h2>
-            <p class="card-sub">“계약을 해라/말라”가 아니라, 대표와 공장장이 현장에서 반드시 확인해야 할 생존 임계 숫자를 제시합니다.</p>
+            <h2 class="card-title">4. 계약·증설 전 현장 확인 임계점 &amp; 실사 체크리스트</h2>
+            <p class="card-sub">대표와 공장장이 브랜드사 계약·라인 증설 전에 현장에서 반드시 확인해야 할 생존 임계 숫자입니다.</p>
           </div>
         </div>
         <div id="threshold-grid" class="threshold-grid"></div>

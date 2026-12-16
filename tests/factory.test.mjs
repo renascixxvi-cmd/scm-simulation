@@ -17,8 +17,8 @@ import {
   FACTORY_BRIEF_EXAMPLES
 } from '../js/factory/factoryAI.js';
 
-test('SME factory static metrics and 90-day P&L/cash simulation are consistent', () => {
-  const cfg = FACTORY_PRESETS.auto_cnc;
+test('Cosmetics OEM static metrics and 90-day P&L/cash simulation are consistent', () => {
+  const cfg = FACTORY_PRESETS.skincare_serum;
   const stat = computeStaticFactoryMetrics(cfg);
   assert.ok(stat.dailyGoodCap > 0);
   assert.ok(stat.monthlyBepUnits > 0);
@@ -34,9 +34,9 @@ test('SME factory static metrics and 90-day P&L/cash simulation are consistent',
 
 test('DSO delay shock can trigger profitable bankruptcy when initial cash is tight', () => {
   const tightCfg = {
-    ...FACTORY_PRESETS.auto_cnc,
-    initialCash: 20000000, // 2,000만원으로 타이트하게 설정
-    dsoDays: 45
+    ...FACTORY_PRESETS.skincare_serum,
+    initialCash: 15000000, // 1,500만원으로 타이트하게 설정
+    dsoDays: 40
   };
   const dsoShock = FACTORY_CRISES.find((c) => c.id === 'dso_delay');
   const sim = simulateFactory(tightCfg, dsoShock, 90);
@@ -46,20 +46,23 @@ test('DSO delay shock can trigger profitable bankruptcy when initial cash is tig
 });
 
 test('compareShifts returns 8h/16h/24h with increasing daily capacity', () => {
-  const rows = compareShifts(FACTORY_PRESETS.cosmetics_oem, 90);
+  const rows = compareShifts(FACTORY_PRESETS.skincare_serum, 90);
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.map((r) => r.shiftHours), [8, 16, 24]);
   assert.ok(rows[1].dailyGoodCap > rows[0].dailyGoodCap);
   assert.ok(rows[2].dailyGoodCap > rows[1].dailyGoodCap);
 });
 
-test('runFactoryStressTest executes full crisis x defense matrix and outputs thresholds', () => {
-  const res = runFactoryStressTest(FACTORY_PRESETS.auto_cnc, { horizonDays: 90 });
-  assert.ok(res.totalCases >= 100);
+test('runFactoryStressTest outputs full 270-case matrix, adversarial rounds, and decision cliff', () => {
+  const res = runFactoryStressTest(FACTORY_PRESETS.skincare_serum, { horizonDays: 90 });
+  assert.ok(res.totalCases >= 200);
   assert.equal(res.crisisBreakdown.length, FACTORY_CRISES.length);
   assert.equal(res.topDefenses.length, 5);
+  assert.ok(res.matrix.rows.length >= 20);
+  assert.equal(res.matrix.crises.length, FACTORY_CRISES.length);
+  assert.equal(res.matrix.rows[0].defense.id, 'current_baseline');
   assert.ok(res.thresholds.monthlyBepUnits > 0);
-  assert.ok(res.thresholds.requiredCashFor90Pct >= FACTORY_PRESETS.auto_cnc.initialCash);
+  assert.ok(res.thresholds.requiredCashFor90Pct >= FACTORY_PRESETS.skincare_serum.initialCash);
   assert.ok(res.checklist.length >= 4);
   assert.ok(res.p10Profit <= res.medianProfit && res.medianProfit <= res.p90Profit);
   assert.equal(res.adversarialRounds.length, 3);
@@ -67,19 +70,19 @@ test('runFactoryStressTest executes full crisis x defense matrix and outputs thr
   assert.ok(res.decisionCliff.dsoSweep.length >= 5);
 });
 
-test('parseFactoryBriefing extracts Korean KRW amounts (원/만원/억원) and shift/DSO', () => {
-  const parsed = parseFactoryBriefing(FACTORY_BRIEF_EXAMPLES.auto_cnc.text);
-  assert.equal(parsed.presetId, 'auto_cnc');
-  assert.equal(parsed.config.unitPrice, 48000);
-  assert.equal(parsed.config.materialCost, 19500);
-  assert.equal(parsed.config.dailyOrder, 120);
-  assert.equal(parsed.config.monthlyFixedCost, 28000000);
-  assert.equal(parsed.config.initialCash, 90000000);
-  assert.equal(parsed.config.shiftHours, 16);
-  assert.equal(parsed.config.dsoDays, 45);
+test('parseFactoryBriefing extracts Cosmetics OEM Korean KRW amounts and shift/DSO', () => {
+  const parsed = parseFactoryBriefing(FACTORY_BRIEF_EXAMPLES.skincare_serum.text);
+  assert.equal(parsed.presetId, 'skincare_serum');
+  assert.equal(parsed.config.unitPrice, 12500);
+  assert.equal(parsed.config.materialCost, 5200);
+  assert.equal(parsed.config.dailyOrder, 480);
+  assert.equal(parsed.config.monthlyFixedCost, 26000000);
+  assert.equal(parsed.config.initialCash, 80000000);
+  assert.equal(parsed.config.shiftHours, 8);
+  assert.equal(parsed.config.dsoDays, 30);
 });
 
-test('requestFactoryGeminiDesign handles thought parts and merges custom factory crises', async () => {
+test('requestFactoryGeminiDesign handles thought parts and merges Cosmetics OEM custom crises', async () => {
   const mockFetch = async () => ({
     ok: true,
     status: 200,
@@ -87,12 +90,12 @@ test('requestFactoryGeminiDesign handles thought parts and merges custom factory
       candidates: [{
         content: {
           parts: [
-            { thought: true, text: 'thinking about factory bankruptcy...' },
+            { thought: true, text: 'thinking about cosmetics OEM risks...' },
             {
               text: JSON.stringify({
-                architectNote: '자동차 2차 벤더는 DSO 지연과 설비 다운타임이 치명적입니다.',
+                architectNote: '화장품 OEM은 해외 펌프 용기 지연과 CIP 세척 로스가 핵심입니다.',
                 extraCrises: [
-                  { name: '완성차 파업 납품중단', category: '납기', materialMult: 1.05, demandMult: 0.7, oeeDeltaPct: 0, defectDeltaPct: 0, dsoDeltaDays: 20, outageDays: 5 }
+                  { name: '해외 펌프 통관 7일 지연', category: '납기', materialMult: 1.08, demandMult: 1.0, oeeDeltaPct: -4, defectDeltaPct: 0, dsoDeltaDays: 10, outageDays: 7 }
                 ]
               })
             }
@@ -102,10 +105,10 @@ test('requestFactoryGeminiDesign handles thought parts and merges custom factory
     })
   });
 
-  const design = await requestFactoryGeminiDesign('fake-key', FACTORY_BRIEF_EXAMPLES.auto_cnc.text, FACTORY_PRESETS.auto_cnc, mockFetch);
+  const design = await requestFactoryGeminiDesign('fake-key', FACTORY_BRIEF_EXAMPLES.skincare_serum.text, FACTORY_PRESETS.skincare_serum, mockFetch);
   assert.equal(design.source, 'gemini-2.5-flash');
-  assert.deepEqual(design.aiCrisesNames, ['완성차 파업 납품중단']);
-  assert.ok(design.crises.some((c) => c.name === '완성차 파업 납품중단'));
+  assert.deepEqual(design.aiCrisesNames, ['해외 펌프 통관 7일 지연']);
+  assert.ok(design.crises.some((c) => c.name === '해외 펌프 통관 7일 지연'));
 });
 
 test('formatKrwMan formats won, man-won, and eok-won cleanly', () => {

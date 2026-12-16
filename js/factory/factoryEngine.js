@@ -1,76 +1,78 @@
-// 중소 제조공장 특화 손익(P&L) · 현금흐름 · 파산 스트레스 테스트 엔진
+// 화장품·생활용품 OEM/ODM 제조공장 전용 손익(P&L) · 현금흐름 · 전체 경우의 수 시뮬레이션 엔진
 // 순수 계산 모듈 (DOM / Three.js 비의존 — 브라우저·Node.js 공용)
 
 export const WORKING_DAYS_PER_MONTH = 22;
 
+// 단일 공장(화장품·생활용품 OEM/ODM) 내 대표 품목(SKU)별 실제 입력 데이터 샘플
 export const FACTORY_PRESETS = {
-  auto_cnc: {
-    id: 'auto_cnc',
-    name: '정밀·자동차 부품 가공 (CNC/프레스)',
-    shortName: '정밀·자동차 부품',
-    description: '2차 벤더 부품 가공 공장. 납품단가가 높지만 대기업 결제 주기(DSO 45일)와 설비 가동률(OEE)이 생존을 좌우합니다.',
-    unitPrice: 48000,         // 원/EA
-    materialCost: 19500,      // 원/EA
-    dailyOrder: 120,          // 영업일 기준 EA/일
-    monthlyFixedCost: 28000000, // 월 고정비 2,800만원 (임대·감가·관리·기본급)
-    shiftHours: 16,           // 2교대 (16시간)
-    hourlyRate: 11,           // 시간당 설비 이론 생산능력 (EA/h)
-    oeePct: 78,               // 설비 종합효율 (%)
-    defectPct: 2.5,           // 공정 불량률 (%)
-    laborPerShiftDay: 600000, // 1교대당 일 현장 인건비 (60만원, CNC 작업자 3~4명)
-    latePenaltyPerUnit: 8500, // 납기 지연 패널티 / 긴급 외주 추가비 (원/EA)
-    initialCash: 90000000,    // 초기 보유 현금 / 운전자본 (9,000만원)
-    dsoDays: 45,              // 매출채권 회수일 (달력일)
-    dpoDays: 20,              // 원재료 대금 지급일 (달력일)
+  skincare_serum: {
+    id: 'skincare_serum',
+    name: '기초 스킨케어 (세럼·크림 OEM)',
+    shortName: '기초 스킨케어',
+    description: '표준 K-뷰티 기초화장품 OEM/ODM 라인. 프로모션 수주 변동과 부자재(펌프·유리용기) 리드타임, 품목 교체 세척(CIP)이 핵심입니다.',
+    unitPrice: 12500,           // 납품단가 (원/EA)
+    materialCost: 5200,         // 원료+용기·부자재 원가 (원/EA)
+    dailyOrder: 480,            // 영업일 기준 일 수주량 (EA/일)
+    monthlyFixedCost: 26000000, // 월 클린룸·설비·관리 고정비 (2,600만원)
+    shiftHours: 8,              // 기본 1교대 (8시간)
+    hourlyRate: 88,             // 시간당 충진·포장 이론능력 (EA/h → 1교대 일 510EA)
+    oeePct: 74,                 // 설비 종합효율 OEE (세척·품목교체 포함 %)
+    defectPct: 2.0,             // 공정 불량률 (용기·충진량·라벨 %)
+    laborPerShiftDay: 850000,   // 1교대당 일 현장 인건비 (85만원)
+    latePenaltyPerUnit: 2600,   // 납기지연 패널티 / 긴급 외주비 (원/EA)
+    initialCash: 80000000,      // 초기 보유 현금 / 운전자본 (8,000만원)
+    dsoDays: 30,                // 브랜드사 대금 회수일 DSO (달력일)
+    dpoDays: 15,                // 원료·부자재 지급일 DPO (달력일)
     newLineMode: false
   },
-  cosmetics_oem: {
-    id: 'cosmetics_oem',
-    name: '화장품·생활용품 OEM/ODM 제조',
-    shortName: '화장품 OEM/ODM',
-    description: '다품종 소량·프로모션 변동이 큰 충전·포장 공장. 품목 교체(OEE)와 급증 수주 시 납기 대응이 핵심입니다.',
-    unitPrice: 12500,
-    materialCost: 5200,
-    dailyOrder: 480,
-    monthlyFixedCost: 26000000,
+  color_cushion: {
+    id: 'color_cushion',
+    name: '색조 화장품 (쿠션·립 다품종 소량)',
+    shortName: '색조 다품종',
+    description: '호수·컬러 교체마다 탱크·충진기 세척(CIP) 로스가 크고 불량·용기 단가가 높은 고마진 다품종 라인입니다.',
+    unitPrice: 16500,
+    materialCost: 6800,
+    dailyOrder: 360,
+    monthlyFixedCost: 28000000,
     shiftHours: 8,
-    hourlyRate: 80,
-    oeePct: 74,
-    defectPct: 2.0,
-    laborPerShiftDay: 950000,
-    latePenaltyPerUnit: 2600,
-    initialCash: 80000000,
-    dsoDays: 30,
+    hourlyRate: 76,
+    oeePct: 68,
+    defectPct: 3.2,
+    laborPerShiftDay: 900000,
+    latePenaltyPerUnit: 3500,
+    initialCash: 85000000,
+    dsoDays: 35,
     dpoDays: 15,
     newLineMode: false
   },
-  food_plant: {
-    id: 'food_plant',
-    name: '식품·음료 소규모 제조공장',
-    shortName: '식품·음료 제조',
-    description: '원물 가격 변동과 불량·폐기 리스크가 크지만 대금 회수(DSO 15일)가 빠른 박리다매형 공장입니다.',
-    unitPrice: 8500,
-    materialCost: 3900,
-    dailyOrder: 680,
-    monthlyFixedCost: 22000000,
+  body_maskpack: {
+    id: 'body_maskpack',
+    name: '생활용품·마스크팩 (대량 고속 라인)',
+    shortName: '대량 생활·팩',
+    description: '단가는 낮지만 대량 수주·2교대 고속 충진으로 회전하는 박리다매 라인. 원부자재 급등과 비수기 가동률 하락에 민감합니다.',
+    unitPrice: 6800,
+    materialCost: 3100,
+    dailyOrder: 1100,
+    monthlyFixedCost: 25000000,
     shiftHours: 16,
-    hourlyRate: 58,
+    hourlyRate: 95,
     oeePct: 80,
-    defectPct: 3.0,
-    laborPerShiftDay: 650000,
-    latePenaltyPerUnit: 1800,
-    initialCash: 65000000,
-    dsoDays: 15,
-    dpoDays: 10,
+    defectPct: 1.8,
+    laborPerShiftDay: 800000,
+    latePenaltyPerUnit: 1400,
+    initialCash: 75000000,
+    dsoDays: 25,
+    dpoDays: 15,
     newLineMode: false
   }
 };
 
+// 화장품·생활용품 OEM/ODM 공장 실제 발생 위기 시나리오 10종
 export const FACTORY_CRISES = [
   {
     id: 'baseline',
-    name: '정상 기준 (위기 없음)',
-    shortName: '정상 기준',
+    name: '정상 가동 (기준선)',
+    shortName: '정상 가동',
     category: '기준',
     materialMult: 1.0,
     demandMult: 1.0,
@@ -80,9 +82,45 @@ export const FACTORY_CRISES = [
     outageDays: 0
   },
   {
+    id: 'promo_surge',
+    name: '인플루언서·올리브영 수주 +45% 급증',
+    shortName: '프로모션 +45%',
+    category: '수주',
+    materialMult: 1.03,
+    demandMult: 1.45,
+    oeeDeltaPct: -2,
+    defectDeltaPct: 0.5,
+    dsoDeltaDays: 0,
+    outageDays: 0
+  },
+  {
+    id: 'cip_loss',
+    name: '다품종 소량 품목교체·세척(CIP) 폭증 (OEE -18%p)',
+    shortName: 'CIP 세척 -18%p',
+    category: '설비',
+    materialMult: 1.02,
+    demandMult: 1.0,
+    oeeDeltaPct: -18,
+    defectDeltaPct: 1.5,
+    dsoDeltaDays: 0,
+    outageDays: 0
+  },
+  {
+    id: 'bottle_delay',
+    name: '해외 용기·펌프 부자재 통관 지연 (5일 충진 중단)',
+    shortName: '용기 5일 중단',
+    category: '납기',
+    materialMult: 1.06,
+    demandMult: 1.0,
+    oeeDeltaPct: 0,
+    defectDeltaPct: 0,
+    dsoDeltaDays: 0,
+    outageDays: 5
+  },
+  {
     id: 'material_surge',
-    name: '원자재 단가 +22% 급등',
-    shortName: '원자재 +22%',
+    name: '핵심 원료·용기 단가 +22% 급등',
+    shortName: '원료·용기 +22%',
     category: '원가',
     materialMult: 1.22,
     demandMult: 1.0,
@@ -92,8 +130,20 @@ export const FACTORY_CRISES = [
     outageDays: 0
   },
   {
+    id: 'qc_claim',
+    name: '미생물·이물·라벨 불량 급증 (불량률 +6%p)',
+    shortName: '품질불량 +6%p',
+    category: '품질',
+    materialMult: 1.0,
+    demandMult: 1.0,
+    oeeDeltaPct: -5,
+    defectDeltaPct: 6,
+    dsoDeltaDays: 0,
+    outageDays: 0
+  },
+  {
     id: 'dso_delay',
-    name: '고객사 결제 +25일 지연 (흑자도산 유발)',
+    name: '브랜드사 대금 결제 +25일 지연 (흑자도산 유발)',
     shortName: '결제 +25일 지연',
     category: '현금',
     materialMult: 1.0,
@@ -104,83 +154,35 @@ export const FACTORY_CRISES = [
     outageDays: 0
   },
   {
-    id: 'demand_drop',
-    name: '수주 -25% 급감 (고정비 압박)',
-    shortName: '수주 -25% 급감',
+    id: 'offseason_drop',
+    name: '비수기·브랜드 발주 취소 수주 -30% 급감',
+    shortName: '수주 -30% 급감',
     category: '수주',
     materialMult: 1.0,
-    demandMult: 0.75,
+    demandMult: 0.70,
     oeeDeltaPct: 0,
     defectDeltaPct: 0,
     dsoDeltaDays: 0,
     outageDays: 0
   },
   {
-    id: 'demand_spike',
-    name: '수주 +35% 급증 (납기 지연·외주 폭증)',
-    shortName: '수주 +35% 급증',
-    category: '수주',
-    materialMult: 1.0,
-    demandMult: 1.35,
-    oeeDeltaPct: 0,
-    defectDeltaPct: 0,
-    dsoDeltaDays: 0,
-    outageDays: 0
-  },
-  {
-    id: 'oee_drop',
-    name: '핵심 설비 노후·고장 (OEE -20%p)',
-    shortName: '설비 OEE -20%p',
-    category: '설비',
-    materialMult: 1.0,
-    demandMult: 1.0,
-    oeeDeltaPct: -20,
-    defectDeltaPct: 2,
-    dsoDeltaDays: 0,
-    outageDays: 0
-  },
-  {
-    id: 'quality_claim',
-    name: '품질 불량 급증 (불량률 +6%p)',
-    shortName: '불량률 +6%p',
-    category: '품질',
-    materialMult: 1.0,
-    demandMult: 1.0,
-    oeeDeltaPct: -4,
-    defectDeltaPct: 6,
-    dsoDeltaDays: 0,
-    outageDays: 0
-  },
-  {
-    id: 'supply_stop',
-    name: '원자재 납기 지연 (5일 생산 중단)',
-    shortName: '5일 생산 중단',
-    category: '납기',
-    materialMult: 1.05,
-    demandMult: 1.0,
-    oeeDeltaPct: 0,
-    defectDeltaPct: 0,
-    dsoDeltaDays: 0,
-    outageDays: 5
-  },
-  {
-    id: 'cost_and_dso',
-    name: '원가 +15% & 결제 +20일 복합 쇼크',
-    shortName: '원가+15%·결제+20일',
+    id: 'export_peak_shock',
+    name: '수출 성수기 복합 쇼크 (수주+35%·원료+15%·결제+15일)',
+    shortName: '수출 복합쇼크',
     category: '복합',
     materialMult: 1.15,
-    demandMult: 1.0,
-    oeeDeltaPct: 0,
-    defectDeltaPct: 0,
-    dsoDeltaDays: 20,
+    demandMult: 1.35,
+    oeeDeltaPct: -5,
+    defectDeltaPct: 1,
+    dsoDeltaDays: 15,
     outageDays: 0
   },
   {
     id: 'perfect_storm',
-    name: '퍼펙트 스톰 (원가 +20% · OEE -15%p · 결제 +20일)',
+    name: '퍼펙트 스톰 (원료+22% · CIP -15%p · 용기3일 · 결제+20일)',
     shortName: '퍼펙트 스톰',
     category: '극한',
-    materialMult: 1.20,
+    materialMult: 1.22,
     demandMult: 0.92,
     oeeDeltaPct: -15,
     defectDeltaPct: 3,
@@ -194,10 +196,10 @@ function clamp(v, min, max) {
 }
 
 export function normalizeFactoryConfig(raw = {}) {
-  const base = FACTORY_PRESETS[raw.presetId] || FACTORY_PRESETS.auto_cnc;
+  const base = FACTORY_PRESETS[raw.presetId] || FACTORY_PRESETS.skincare_serum;
   const shiftHours = [8, 16, 24].includes(Number(raw.shiftHours)) ? Number(raw.shiftHours) : base.shiftHours;
   return {
-    presetId: raw.presetId || base.id,
+    presetId: FACTORY_PRESETS[raw.presetId] ? raw.presetId : base.id,
     unitPrice: Math.max(100, Number(raw.unitPrice ?? base.unitPrice) || base.unitPrice),
     materialCost: Math.max(0, Number(raw.materialCost ?? base.materialCost) || 0),
     dailyOrder: Math.max(1, Math.round(Number(raw.dailyOrder ?? base.dailyOrder) || base.dailyOrder)),
@@ -212,27 +214,20 @@ export function normalizeFactoryConfig(raw = {}) {
     dsoDays: clamp(Math.round(Number(raw.dsoDays ?? base.dsoDays) || 0), 0, 120),
     dpoDays: clamp(Math.round(Number(raw.dpoDays ?? base.dpoDays) || 0), 0, 120),
     newLineMode: Boolean(raw.newLineMode ?? base.newLineMode),
-    // 3층 공장 공간·설비 구성 (공장 설계자 방어안 연동)
+    // 3층 화장품 OEM 공장 설비 구성 (2F 충진 3라인 / 3F 비전 AOI / CIP 고속세척)
     assemblyLines: Number(raw.assemblyLines) === 3 ? 3 : 2,
     aoiUpgrade: Boolean(raw.aoiUpgrade ?? false),
     tpmActive: Boolean(raw.tpmActive ?? false),
-    // 방어안 추가 투자/효과(선택)
     extraMonthlyOpex: Math.max(0, Number(raw.extraMonthlyOpex || 0))
   };
 }
 
-/**
- * 교대제 야간 수당 가중치 반영 일일 현장 인건비
- */
 export function getDailyLaborCost(config) {
   const shifts = config.shiftHours / 8;
   const nightMultiplier = shifts === 3 ? 1.08 : shifts === 2 ? 1.04 : 1.0;
   return Math.round(config.laborPerShiftDay * shifts * nightMultiplier);
 }
 
-/**
- * 1일 유효 양품 생산능력(EA/영업일) 및 정적 BEP 계산
- */
 export function computeStaticFactoryMetrics(rawConfig) {
   const cfg = normalizeFactoryConfig(rawConfig);
   const oee = cfg.oeePct / 100;
@@ -264,7 +259,7 @@ export function computeStaticFactoryMetrics(rawConfig) {
 }
 
 /**
- * 90달력일 (약 3개월, 주 5일 가동) 공장 손익(P&L) + 현금흐름 시뮬레이션
+ * 90달력일 (주 5일 가동) 화장품 OEM/ODM 공장 일별 손익(P&L) + 현금흐름 시뮬레이션
  */
 export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
   const cfg = normalizeFactoryConfig(rawConfig);
@@ -282,11 +277,9 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
   const dailyLabor = getDailyLaborCost(cfg);
   const dailyFixedCalendar = (cfg.monthlyFixedCost + cfg.extraMonthlyOpex) / 30;
 
-  // 달력일 기반 AR(매출채권) / AP(매입채무) 큐
   const arQueue = new Array(horizonDays + effDso + 10).fill(0);
   const apQueue = new Array(horizonDays + effDpo + 10).fill(0);
 
-  // 기존 가동 공장(newLineMode=false)이면 정상 영업 기준 초기 AR/AP 파이프라인 승계
   if (!cfg.newLineMode) {
     const baseMetrics = computeStaticFactoryMetrics(cfg);
     const steadyShipped = Math.min(baseMetrics.dailyGoodCap, cfg.dailyOrder);
@@ -294,7 +287,6 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     const steadyDailyRev = steadyShipped * cfg.unitPrice;
     const steadyDailyMat = steadyGross * cfg.materialCost;
 
-    // 위기 시 DSO가 지연되면 기존 채권도 일부 밀림
     for (let past = 1; past <= cfg.dsoDays; past += 1) {
       const dueDay = (cfg.dsoDays - past) + Math.round((c.dsoDeltaDays || 0) * 0.6);
       const isPastWorkday = ((700 - past) % 7) < 5;
@@ -326,13 +318,12 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
   let totalShipped = 0;
   let totalScrap = 0;
 
-  const outageStart = 21; // 4주차 초에 돌발 중단 발생 가정
+  const outageStart = 21;
   const outageEnd = outageStart + (c.outageDays || 0);
-
   const series = [];
 
   for (let day = 0; day < horizonDays; day += 1) {
-    const isWorkday = (day % 7) < 5; // 월~금 가동
+    const isWorkday = (day % 7) < 5;
     const isOutage = (c.outageDays || 0) > 0 && day >= outageStart && day < outageEnd;
 
     let dayRevenue = 0;
@@ -349,7 +340,6 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
       dayShipped = Math.min(capToday, need);
       const unmet = Math.max(0, need - dayShipped);
       dayPenalty = unmet * cfg.latePenaltyPerUnit;
-      // 2일치 이상 미납은 주문 취소(이탈)로 처리
       backlog = Math.min(unmet, dayDemand * 2);
 
       const grossToday = effDefect < 0.95 ? Math.round(dayShipped / (1 - effDefect)) : dayShipped;
@@ -363,7 +353,6 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
       totalShipped += dayShipped;
       totalScrap += scrapToday;
 
-      // 채권/채무 스케줄링
       const arDue = day + effDso;
       if (arDue < arQueue.length) arQueue[arDue] += dayRevenue;
       const apDue = day + effDpo;
@@ -373,7 +362,6 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     const dayFixed = dailyFixedCalendar;
     const dayProfit = dayRevenue - dayMaterial - dayLabor - dayFixed - dayPenalty;
 
-    // 현금 유입/유출
     const cashIn = arQueue[day] || 0;
     const cashOut = (apQueue[day] || 0) + dayLabor + dayFixed + dayPenalty;
     cash += cashIn - cashOut;
@@ -392,11 +380,14 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
 
     series.push({
       day: day + 1,
+      isWorkday,
+      isOutage,
       cash: Math.round(cash),
       cumProfit: Math.round(totalOperatingProfit),
       revenue: Math.round(dayRevenue),
       shipped: dayShipped,
-      demand: dayDemand
+      demand: dayDemand,
+      backlog
     });
   }
 
@@ -426,13 +417,12 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     dailyGoodCap,
     effDso,
     effDpo,
+    effOeePct: Math.round(effOee * 100),
+    effDefectPct: Number((effDefect * 100).toFixed(1)),
     series
   };
 }
 
-/**
- * 1교대(8h) · 2교대(16h) · 3교대(24h) 즉시 비교
- */
 export function compareShifts(rawConfig, horizonDays = 90) {
   const cfg = normalizeFactoryConfig(rawConfig);
   return [8, 16, 24].map((shiftHours) => {
@@ -456,7 +446,7 @@ export function compareShifts(rawConfig, horizonDays = 90) {
 }
 
 /**
- * 중소 제조공장 현실 방어 전략(Defense Portfolio) 자동 생성
+ * 화장품 OEM/ODM 공장 운영·설비 방어 조합 자동 생성 (교대제 3 × 설비 3 × 재무계약 3 = 최대 27개 전략)
  */
 export function buildFactoryDefenses(rawConfig) {
   const cfg = normalizeFactoryConfig(rawConfig);
@@ -470,32 +460,29 @@ export function buildFactoryDefenses(rawConfig) {
     }
   ];
 
-  // 교대제 + 3층 공장 공간·설비 개선(2F 3라인 증설 / 3F AOI 자동화 / TPM) + 결제·단가 방어
-  const tpmOpts = [
-    { key: 'base', label: '', spatialNote: '', patch: {} },
+  const equipOpts = [
+    { key: 'base', label: '', patch: {} },
     {
-      key: 'tpm_aoi',
-      label: '+2F·3F 스마트개선(TPM+AOI)',
-      spatialNote: '2층 예방보전(OEE+8%p) + 3층 AOI 광학검사 자동화(불량-1.2%p)',
+      key: 'cip_aoi',
+      label: '+CIP고속세척·AOI',
       patch: {
         oeePct: Math.min(95, cfg.oeePct + 8),
-        defectPct: Math.max(0.5, Number((cfg.defectPct - 1.2).toFixed(1))),
+        defectPct: Math.max(0.4, Number((cfg.defectPct - 1.2).toFixed(1))),
         aoiUpgrade: true,
         tpmActive: true,
-        extraMonthlyOpex: 2500000
+        extraMonthlyOpex: 2200000
       }
     },
     {
       key: 'line3',
-      label: '+2F 조립 3라인 증설',
-      spatialNote: '2층 병렬 조립라인 2→3라인 증설(시간당 능력 +25%) + 3층 AOI 자동화',
+      label: '+2F충진3라인증설',
       patch: {
         hourlyRate: Math.round(cfg.hourlyRate * 1.25),
         oeePct: Math.min(95, cfg.oeePct + 4),
-        defectPct: Math.max(0.5, Number((cfg.defectPct - 0.8).toFixed(1))),
+        defectPct: Math.max(0.4, Number((cfg.defectPct - 0.8).toFixed(1))),
         assemblyLines: 3,
         aoiUpgrade: true,
-        extraMonthlyOpex: 3800000
+        extraMonthlyOpex: 3500000
       }
     }
   ];
@@ -504,15 +491,15 @@ export function buildFactoryDefenses(rawConfig) {
     { key: 'base', label: '', patch: {} },
     {
       key: 'dso',
-      label: '+결제단축(DSO-15일)',
+      label: '+선금/DSO-15일',
       patch: {
         dsoDays: Math.max(7, cfg.dsoDays - 15),
-        unitPrice: Math.round(cfg.unitPrice * 0.985) // 1.5% 조기결제/팩토링 비용 반영
+        unitPrice: Math.round(cfg.unitPrice * 0.985)
       }
     },
     {
       key: 'price',
-      label: '+납품단가 연동(+5%)',
+      label: '+원료연동단가+5%',
       patch: {
         unitPrice: Math.round(cfg.unitPrice * 1.05)
       }
@@ -520,18 +507,18 @@ export function buildFactoryDefenses(rawConfig) {
   ];
 
   shifts.forEach((sh) => {
-    tpmOpts.forEach((tpm) => {
+    equipOpts.forEach((eq) => {
       cashOpts.forEach((co) => {
-        if (sh === cfg.shiftHours && tpm.key === 'base' && co.key === 'base') return;
+        if (sh === cfg.shiftHours && eq.key === 'base' && co.key === 'base') return;
         const shLabel = sh === 8 ? '1교대' : sh === 16 ? '2교대' : '3교대';
-        const parts = [shLabel, tpm.label, co.label].filter(Boolean);
+        const parts = [shLabel, eq.label, co.label].filter(Boolean);
         strategies.push({
-          id: `def_${sh}h_${tpm.key}_${co.key}`,
+          id: `def_${sh}h_${eq.key}_${co.key}`,
           name: parts.join(' '),
           shortName: parts.join(' '),
           patch: {
             shiftHours: sh,
-            ...tpm.patch,
+            ...eq.patch,
             ...co.patch
           }
         });
@@ -549,7 +536,7 @@ function percentile(sortedArr, p) {
 }
 
 /**
- * 파산 설계자(위기 N종) × 공장 방어 설계자(전략 M종) 전수 코드 검증 루프
+ * 입력 데이터 기반 전체 경우의 수(위기 N종 × 공장 전략 M종) 전수 검증 + 히트맵 매트릭스 생성
  */
 export function runFactoryStressTest(rawConfig, options = {}) {
   const cfg = normalizeFactoryConfig(rawConfig);
@@ -559,6 +546,7 @@ export function runFactoryStressTest(rawConfig, options = {}) {
 
   const allRuns = [];
   const defenseSummary = [];
+  const matrixRows = [];
   const crisisBuckets = new Map(crises.map((c) => [c.id, { crisis: c, total: 0, survived: 0, profits: [], minCashes: [] }]));
 
   defenses.forEach((def) => {
@@ -567,10 +555,29 @@ export function runFactoryStressTest(rawConfig, options = {}) {
     const profits = [];
     const minCashes = [];
     const fillRates = [];
+    const rowCells = [];
 
     crises.forEach((crisis) => {
       const res = simulateFactory(mergedCfg, crisis, horizonDays);
-      allRuns.push({ defenseId: def.id, defenseName: def.name, crisisId: crisis.id, crisisName: crisis.name, ...res });
+      const cell = {
+        defenseId: def.id,
+        defenseName: def.name,
+        defensePatch: def.patch || {},
+        crisisId: crisis.id,
+        crisisName: crisis.name,
+        crisisShortName: crisis.shortName || crisis.name,
+        survived: res.survived,
+        bankruptDay: res.bankruptDay,
+        totalOperatingProfit: res.totalOperatingProfit,
+        monthlyOperatingProfit: res.monthlyOperatingProfit,
+        minCash: res.minCash,
+        endingCash: res.endingCash,
+        fillRatePct: res.fillRatePct,
+        operatingMarginPct: res.operatingMarginPct
+      };
+      allRuns.push(cell);
+      rowCells.push(cell);
+
       if (res.survived) survivedCount += 1;
       profits.push(res.totalOperatingProfit);
       minCashes.push(res.minCash);
@@ -586,7 +593,7 @@ export function runFactoryStressTest(rawConfig, options = {}) {
     profits.sort((a, b) => a - b);
     minCashes.sort((a, b) => a - b);
 
-    defenseSummary.push({
+    const summary = {
       id: def.id,
       name: def.name,
       patch: def.patch || {},
@@ -596,34 +603,41 @@ export function runFactoryStressTest(rawConfig, options = {}) {
       medianProfit: percentile(profits, 0.5),
       worstMinCash: minCashes[0],
       avgFillRatePct: Math.round((fillRates.reduce((a, b) => a + b, 0) / fillRates.length) * 10) / 10
-    });
+    };
+    defenseSummary.push(summary);
+    matrixRows.push({ defense: summary, cells: rowCells });
   });
 
-  // 생존율 우선, 동일 시 P10(최악 10%) 수익 우선, 그다음 평균 수익 순으로 정렬
   defenseSummary.sort((a, b) => {
     if (b.survivalRatePct !== a.survivalRatePct) return b.survivalRatePct - a.survivalRatePct;
     if (b.p10Profit !== a.p10Profit) return b.p10Profit - a.p10Profit;
     return b.avgProfit - a.avgProfit;
   });
 
+  // Matrix rows sorted with current_baseline first, then top survival/profit order
+  matrixRows.sort((a, b) => {
+    if (a.defense.id === 'current_baseline') return -1;
+    if (b.defense.id === 'current_baseline') return 1;
+    if (b.defense.survivalRatePct !== a.defense.survivalRatePct) return b.defense.survivalRatePct - a.defense.survivalRatePct;
+    return b.defense.p10Profit - a.defense.p10Profit;
+  });
+
   const allProfits = allRuns.map((r) => r.totalOperatingProfit).sort((a, b) => a - b);
   const allMinCashes = allRuns.map((r) => r.minCash).sort((a, b) => a - b);
   const totalSurvived = allRuns.filter((r) => r.survived).length;
 
-  // 현재 공장 조건만의 위기별 생존 결과
   const baselineRuns = allRuns.filter((r) => r.defenseId === defenses[0].id);
   const baselineSurvived = baselineRuns.filter((r) => r.survived).length;
   const baselineWorstCash = baselineRuns.length ? Math.min(...baselineRuns.map((r) => r.minCash)) : cfg.initialCash;
 
-  // 90% 생존을 위한 최소 추가 필요 운전자본 (현재 조건 기준)
   const baselineMinCashesSorted = baselineRuns.map((r) => r.minCash).sort((a, b) => a - b);
   const p10MinCash = percentile(baselineMinCashesSorted, 0.1);
   const requiredCashFor90Pct = Math.max(cfg.initialCash, cfg.initialCash - Math.min(0, p10MinCash) + 5000000);
 
-  // 허용 최대 DSO 탐색 (정상 조건 + 원가 15% 상승에서도 90일 생존 가능한 최대 DSO)
   let maxSafeDso = 0;
+  const matCrisis = crises.find((c) => c.id === 'material_surge') || crises[1] || crises[0];
   for (let dso = 0; dso <= 120; dso += 5) {
-    const testRes = simulateFactory({ ...cfg, dsoDays: dso }, FACTORY_CRISES[1], horizonDays);
+    const testRes = simulateFactory({ ...cfg, dsoDays: dso }, matCrisis, horizonDays);
     if (testRes.survived) maxSafeDso = dso;
     else break;
   }
@@ -640,7 +654,6 @@ export function runFactoryStressTest(rawConfig, options = {}) {
     worstMinCash: Math.min(...b.minCashes)
   }));
 
-  // 10-bin 히스토그램 생성
   const minP = allProfits[0] ?? 0;
   const maxP = allProfits[allProfits.length - 1] ?? 1;
   const binCount = 10;
@@ -659,15 +672,14 @@ export function runFactoryStressTest(rawConfig, options = {}) {
   const bestDefense = topDefenses[0] || null;
   const decisionCliff = computeDecisionCliff(cfg, horizonDays);
 
-  // 현장 실사 체크리스트 (계약·증설 전 대표/공장장이 직접 확인할 숫자)
   const checklist = [
-    `월 최소 ${staticMetrics.monthlyBepUnits.toLocaleString('ko-KR')}개 (영업일 기준 일 ${staticMetrics.dailyBepUnits.toLocaleString('ko-KR')}개) 수주가 확정되어 있는가?`,
-    `위기 시 흑자도산을 막기 위해 최소 ${formatKrwMan(requiredCashFor90Pct)} 이상의 가용 운전자본(또는 마이너스 통장 한도)이 확보되어 있는가?`,
-    `원자재 +22% 급등 시에도 생존하려면 고객사 대금 회수일(DSO)이 최대 ${maxSafeDso}일 이내로 계약되어 있는가? (현재 ${cfg.dsoDays}일)`,
-    `핵심 설비의 실제 가동률(OEE)이 최소 ${Math.max(60, cfg.oeePct - 5)}% 이상 유지되며, 예비 부품·긴급 외주처가 확보되어 있는가?`,
+    `월 최소 ${staticMetrics.monthlyBepUnits.toLocaleString('ko-KR')}개 (영업일 기준 일 ${staticMetrics.dailyBepUnits.toLocaleString('ko-KR')}개) 발주가 확정되어 있는가?`,
+    `위기 시 흑자도산을 막기 위해 최소 ${formatKrwMan(requiredCashFor90Pct)} 이상의 가용 운전자본(또는 신용한도)이 확보되어 있는가?`,
+    `원료·용기 단가 +22% 급등 시에도 생존하려면 브랜드사 결제일(DSO)이 최대 ${maxSafeDso}일 이내로 계약되어 있는가? (현재 ${cfg.dsoDays}일)`,
+    `다품종 품목교체 세척(CIP) 시간을 단축해 충진 라인 OEE를 최소 ${Math.max(58, cfg.oeePct - 5)}% 이상 유지하고, 핵심 용기·펌프 예비재고를 확보했는가?`,
     bestDefense && bestDefense.id !== 'current_baseline'
-      ? `최강 방어안 [${bestDefense.name}] 적용 시 생존율이 ${Math.round((baselineSurvived / Math.max(1, baselineRuns.length)) * 100)}% → ${bestDefense.survivalRatePct}%로 개선됩니다. 현장 실행 가능성을 검토했는가?`
-      : '현재 공장 조건이 테스트된 모든 방어안 중 최상위권입니다. 원재료 단가 연동 조항만 계약서에 추가 검토하세요.'
+      ? `최강 방어안 [${bestDefense.name}] 적용 시 생존율이 ${Math.round((baselineSurvived / Math.max(1, baselineRuns.length)) * 100)}% → ${bestDefense.survivalRatePct}%로 개선됩니다. 현장 적용을 검토했는가?`
+      : '현재 화장품 OEM 공장 조건이 테스트된 모든 전략 중 최상위권입니다. 부자재 단가 연동 조항만 추가 검토하세요.'
   ];
 
   const stressOut = {
@@ -695,19 +707,19 @@ export function runFactoryStressTest(rawConfig, options = {}) {
     bestDefense,
     decisionCliff,
     checklist,
+    matrix: {
+      crises,
+      rows: matrixRows
+    },
     allRuns
   };
   stressOut.adversarialRounds = buildAdversarialLoop(cfg, stressOut);
   return stressOut;
 }
 
-/**
- * 의사결정 절벽 (Decision Cliff) 탐색:
- * 일 수주량(50%~140%) 및 DSO(15~90일) 변화에 따른 90일 최저 현금·생존 경계 산출
- */
 export function computeDecisionCliff(rawConfig, horizonDays = 90) {
   const cfg = normalizeFactoryConfig(rawConfig);
-  const stressCrisis = FACTORY_CRISES.find((c) => c.id === 'cost_and_dso') || FACTORY_CRISES[1];
+  const stressCrisis = FACTORY_CRISES.find((c) => c.id === 'export_peak_shock') || FACTORY_CRISES[1];
 
   const orderSweep = [];
   let orderCliff = null;
@@ -732,8 +744,9 @@ export function computeDecisionCliff(rawConfig, horizonDays = 90) {
 
   const dsoSweep = [];
   let dsoCliff = 0;
+  const matCrisis = FACTORY_CRISES.find((c) => c.id === 'material_surge') || FACTORY_CRISES[1];
   for (let dso = 15; dso <= 90; dso += 15) {
-    const stressRes = simulateFactory({ ...cfg, dsoDays: dso }, FACTORY_CRISES[1], horizonDays);
+    const stressRes = simulateFactory({ ...cfg, dsoDays: dso }, matCrisis, horizonDays);
     dsoSweep.push({
       dso,
       minCash: stressRes.minCash,
@@ -751,10 +764,6 @@ export function computeDecisionCliff(rawConfig, horizonDays = 90) {
   };
 }
 
-/**
- * ‘만 개의 가게’ 적대적 공방 루프 (Adversarial Loop) 3라운드 요약 생성
- * Round 1: 파산 설계자 공격 → Round 2: 공장 설계자 공간·설비·운영 방어 → Round 3: 극한 재검증 & 의사결정 절벽
- */
 export function buildAdversarialLoop(rawConfig, stressResult) {
   const cfg = normalizeFactoryConfig(rawConfig);
   const worstCrisis = [...stressResult.crisisBreakdown].sort((a, b) => a.worstMinCash - b.worstMinCash)[0];
@@ -766,22 +775,22 @@ export function buildAdversarialLoop(rawConfig, stressResult) {
 
   const spatialChanges = [];
   if (bestCfg.assemblyLines === 3 && cfg.assemblyLines !== 3) {
-    spatialChanges.push('2층 병렬 조립라인 2→3라인 증설(시간당 능력 +25%)');
+    spatialChanges.push('2층 충진·포장 2→3라인 증설(+25% 능력)');
   }
   if (bestCfg.aoiUpgrade && !cfg.aoiUpgrade) {
-    spatialChanges.push('3층 AOI 광학검사 자동화(불량률 감소)');
+    spatialChanges.push('3층 비전·이물 AOI 광학검사 자동화');
   }
   if (bestCfg.tpmActive && !cfg.tpmActive) {
-    spatialChanges.push('1~2층 설비 TPM 예방보전(OEE +8%p)');
+    spatialChanges.push('1~2층 CIP 고속세척·예방보전(OEE +8%p)');
   }
   if (bestCfg.shiftHours !== cfg.shiftHours) {
     spatialChanges.push(`공장 교대제 ${cfg.shiftHours}h → ${bestCfg.shiftHours}h 전환`);
   }
   if (bestCfg.dsoDays < cfg.dsoDays) {
-    spatialChanges.push(`결제조건 DSO ${cfg.dsoDays}일 → ${bestCfg.dsoDays}일 단축`);
+    spatialChanges.push(`브랜드사 선금/DSO ${cfg.dsoDays}일 → ${bestCfg.dsoDays}일 단축`);
   }
   if (bestCfg.unitPrice > cfg.unitPrice) {
-    spatialChanges.push(`납품단가 원가연동 +${Math.round(((bestCfg.unitPrice / cfg.unitPrice) - 1) * 100)}%`);
+    spatialChanges.push(`원료·용기 연동 단가 +${Math.round(((bestCfg.unitPrice / cfg.unitPrice) - 1) * 100)}%`);
   }
 
   return [
@@ -789,22 +798,22 @@ export function buildAdversarialLoop(rawConfig, stressResult) {
       round: 1,
       role: 'bankruptcy_architect',
       badge: 'ROUND 1 · 파산 설계자 공격',
-      title: `가장 치명적인 약점 포착: [${worstCrisis ? worstCrisis.name : '복합 위기'}]`,
+      title: `가장 치명적인 현장 위기: [${worstCrisis ? worstCrisis.name : '복합 위기'}]`,
       detail: beforeWorstRun.survived
-        ? `현재 공장 조건에 ${stressResult.crisisCount}종 위기를 투입한 결과, 최악 위기에서 보유 현금이 ${formatKrwMan(beforeWorstRun.minCash)}까지 급감했습니다(현재 조건 전체 생존율 ${stressResult.baselineSurvivalRatePct}%).`
-        : `현재 공장 조건은 [${worstCrisis.shortName}] 공격 시 Day ${beforeWorstRun.bankruptDay}에 현금이 0원 아래(${formatKrwMan(beforeWorstRun.minCash)})로 추락하며 흑자도산합니다(생존율 ${stressResult.baselineSurvivalRatePct}%).`,
-      metricLabel: '공격 후 생존율',
+        ? `${stressResult.crisisCount}종 화장품 OEM 위기 중 최악 상황에서 보유 현금이 ${formatKrwMan(beforeWorstRun.minCash)}까지 감소했습니다(현재 조건 생존율 ${stressResult.baselineSurvivalRatePct}%).`
+        : `현재 공장 조건은 [${worstCrisis.shortName}] 발생 시 Day ${beforeWorstRun.bankruptDay}에 현금이 0원 아래(${formatKrwMan(beforeWorstRun.minCash)})로 추락하며 흑자도산합니다(생존율 ${stressResult.baselineSurvivalRatePct}%).`,
+      metricLabel: '현재 조건 생존율',
       metricValue: `${stressResult.baselineSurvivalRatePct}%`,
       tone: stressResult.baselineSurvivalRatePct >= 90 ? 'ok' : stressResult.baselineSurvivalRatePct >= 60 ? 'warn' : 'danger'
     },
     {
       round: 2,
       role: 'factory_architect',
-      badge: 'ROUND 2 · 공장 설계자 반격 (3층 공간·설비·운영 재설계)',
-      title: best ? `최강 방어 설계안 도출: [${best.name}]` : '현재 공장 구조 유지',
+      badge: 'ROUND 2 · 공장 설계자 반격 (3층 설비·운영 재설계)',
+      title: best ? `최강 방어 설계안: [${best.name}]` : '현재 공장 구조 유지',
       detail: spatialChanges.length
-        ? `3D 공장 설비·운영을 [${spatialChanges.join(' · ')}] 구조로 재설계하면 위기 생존율이 ${stressResult.baselineSurvivalRatePct}% → ${best.survivalRatePct}%로 상승하고, 최악 10%(P10) 손익이 ${formatKrwMan(best.p10Profit)}로 방어됩니다.`
-        : `현재 공장 구조가 테스트된 ${stressResult.defenseCount}개 설계안 중 최상위 생존율(${best?.survivalRatePct ?? 100}%)을 기록했습니다.`,
+        ? `3D 화장품 OEM 공장을 [${spatialChanges.join(' · ')}] 구조로 재설계하면 생존율이 ${stressResult.baselineSurvivalRatePct}% → ${best.survivalRatePct}%로 개선되고, 최악 10%(P10) 손익이 ${formatKrwMan(best.p10Profit)}로 방어됩니다.`
+        : `현재 공장 구조가 테스트된 ${stressResult.defenseCount}개 전략 중 최상위 생존율(${best?.survivalRatePct ?? 100}%)을 기록했습니다.`,
       metricLabel: '방어 후 생존율',
       metricValue: `${best ? best.survivalRatePct : stressResult.baselineSurvivalRatePct}%`,
       tone: 'indigo'
@@ -812,11 +821,11 @@ export function buildAdversarialLoop(rawConfig, stressResult) {
     {
       round: 3,
       role: 'decision_cliff',
-      badge: 'ROUND 3 · 코드 전수 검증 & 의사결정 절벽(Decision Cliff)',
-      title: `현장 확인 임계점: 일 ${stressResult.thresholds.dailyBepUnits}개 이상 · 운전자본 ${formatKrwMan(stressResult.thresholds.requiredCashFor90Pct)} · DSO ${stressResult.thresholds.maxSafeDso}일 이내`,
-      detail: `총 ${stressResult.totalCases}개 가상 공장(90일)을 코드 엔진으로 전수 검증한 결과, 최악 위기 시 최저 현금이 ${formatKrwMan(beforeWorstRun.minCash)} → ${formatKrwMan(afterWorstRun.minCash)}로 개선되었습니다. 계약·증설 전 이 3가지 임계 숫자만 현장에서 확인하세요.`,
-      metricLabel: '검증 시나리오',
-      metricValue: `${stressResult.totalCases}개 공장`,
+      badge: 'ROUND 3 · 전체 경우의 수 & 의사결정 절벽',
+      title: `현장 임계점: 일 ${stressResult.thresholds.dailyBepUnits}개 · 운전자본 ${formatKrwMan(stressResult.thresholds.requiredCashFor90Pct)} · DSO ${stressResult.thresholds.maxSafeDso}일`,
+      detail: `총 ${stressResult.totalCases}개 경우의 수를 코드 엔진으로 전수 검증한 결과, 최악 위기 최저 현금이 ${formatKrwMan(beforeWorstRun.minCash)} → ${formatKrwMan(afterWorstRun.minCash)}로 방어됩니다. 아래 경우의 수 히트맵에서 원하는 조합을 클릭해 3D로 확인하세요.`,
+      metricLabel: '검증 경우의 수',
+      metricValue: `${stressResult.totalCases}개 케이스`,
       tone: 'ok'
     }
   ];
