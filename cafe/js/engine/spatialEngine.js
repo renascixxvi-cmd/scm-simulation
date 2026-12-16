@@ -274,10 +274,11 @@ export class SpatialEngine {
         c.targetX = anchor.x + Math.min(3, qIdx) * 0.55;
         c.targetZ = anchor.z + Math.min(3, qIdx) * 0.35;
 
-        // Queue abandonment if queue is long (>= 4) or all machines are faulted
-        // Scenario 2: Abandonment Absorption — 55% divert to vending machine instead of leaving empty-handed!
-        const workingMachines = store.machines.filter((m) => m.status === 'online' || m.status === 'warning');
-        if ((queueList.length >= 4 && Math.random() < 0.015 * dtSimSec) || workingMachines.length === 0) {
+        // Queue abandonment if queue is long (>= 4) or all machines are faulted or kiosk severely lagging
+        // Scenario 2: Abandonment Absorption — divert to vending machine or log equipment opportunity loss
+        const workingMachines = store.machines.filter((m) => m.status === 'online' || m.status === 'warning' || m.status === 'critical');
+        const kioskSevereLag = store.kiosk.pgLatencyMs >= 900;
+        if ((queueList.length >= 4 && Math.random() < 0.015 * dtSimSec) || workingMachines.length === 0 || (kioskSevereLag && Math.random() < 0.03 * dtSimSec)) {
           store.spatial.totalAbandoned += 1;
           const absorbProb = store.id === 'store-1' ? 0.62 : 0.45;
           if (Math.random() < absorbProb && this.pickVendingSlot(store)) {
@@ -287,6 +288,11 @@ export class SpatialEngine {
             c.targetX = vmPos.x;
             c.targetZ = vmPos.z;
           } else {
+            // Track opportunity loss in KRW if caused by equipment fault/degradation
+            if (workingMachines.length === 0 || kioskSevereLag || store.machines.some((m) => m.status !== 'online')) {
+              store.finance.equipmentOpportunityLoss += 2500;
+              store.finance.equipmentOpportunityLossCount += 1;
+            }
             c.state = 'exiting';
             c.targetX = store.config.layout.door.x;
             c.targetZ = store.config.layout.door.z;
@@ -305,7 +311,9 @@ export class SpatialEngine {
           const machine = this.pickBestMachine(store, now);
 
           if (!menu || !machine) {
-            // Abandon due to stockout / machine fault
+            // Abandon due to stockout / machine fault -> record equipment opportunity loss
+            store.finance.equipmentOpportunityLoss += 2500;
+            store.finance.equipmentOpportunityLossCount += 1;
             c.state = 'exiting';
             c.targetX = store.config.layout.door.x;
             c.targetZ = store.config.layout.door.z;
@@ -325,6 +333,8 @@ export class SpatialEngine {
           const finishAt = Math.max(now, machine.busyUntilSimSec) + brewDelay;
           machine.busyUntilSimSec = finishAt;
           machine.shotsToday += 1;
+          machine.groundsBinPct = Math.min(100, machine.groundsBinPct + 1.2);
+          store.kiosk.receiptPaperPct = Math.max(5, store.kiosk.receiptPaperPct - 0.35);
 
           c.state = 'waiting_pickup';
           c.stateUntilSimSec = finishAt;

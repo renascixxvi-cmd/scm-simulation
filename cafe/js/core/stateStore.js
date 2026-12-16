@@ -21,6 +21,10 @@ export function createInitialStoreState(cfg) {
     boilerTempC: 93.2 + (Math.random() - 0.5) * 0.6,
     brewPressureBar: 9.0 + (Math.random() - 0.5) * 0.2,
     shotTimeSec: 25.5 + (Math.random() - 0.5) * 1.2,
+    groundsBinPct: Math.floor(24 + Math.random() * 25),
+    minsSinceRinse: Math.floor(45 + Math.random() * 60),
+    degrading: false,
+    shotTimeHistory: [25.2, 25.4, 25.3, 25.6, 25.5, 25.7, 25.4, 25.6],
     faultCode: null,
     shotsToday: Math.floor(18 + Math.random() * 25),
   }));
@@ -59,16 +63,25 @@ export function createInitialStoreState(cfg) {
     kiosk: {
       id: `kiosk-${cfg.id}`,
       label: '무인 키오스크',
+      status: 'online', // 'online' | 'warning' | 'critical' | 'fault'
       soldOutMenuIds: [],
       queueLength: 0,
+      pgLatencyMs: 118,
+      receiptPaperPct: 76,
+      lagFault: false,
+      latencyHistory: [110, 115, 112, 120, 118, 114, 122, 118],
     },
     machines,
     iceMaker: {
       id: cfg.layout.iceMaker.id,
       label: cfg.layout.iceMaker.label,
-      status: 'online', // 'online' | 'fault' | 'warning'
+      status: 'online', // 'online' | 'warning' | 'critical' | 'fault'
       producing: true,
       powerKw: 0.35,
+      condenserTempC: 35.8,
+      productionRatePct: 100,
+      overheating: false,
+      condenserHistory: [35.2, 35.4, 35.6, 35.5, 35.8, 35.7, 35.9, 35.8],
     },
     trash: {
       id: cfg.layout.trash.id,
@@ -89,6 +102,7 @@ export function createInitialStoreState(cfg) {
       lastFaultNote: null,
       stockPct: 75,
       minExpiryDays: 1,
+      tempHistory: [4.1, 4.2, 4.0, 4.3, 4.2, 4.1, 4.2, 4.2],
       slots: (VENDING_SLOTS_BY_STORE[cfg.id] || []).map((s) => ({
         ...s,
         basePrice: s.price,
@@ -171,7 +185,10 @@ export function createInitialStoreState(cfg) {
       vendingOrderCount: 0,
       abandonmentSavedRevenue: 0,
       abandonmentSavedCount: 0,
+      equipmentOpportunityLoss: 0,
+      equipmentOpportunityLossCount: 0,
     },
+    deviceLogs: [],
   };
 }
 

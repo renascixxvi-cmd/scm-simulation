@@ -2,14 +2,14 @@
  * Application Bootstrapper — Unmanned Cafe 3-Store 3D Digital Twin & AI Autonomous Store OS
  */
 
-import { StateStore, formatSimTime } from './core/stateStore.js?v=20261216-6';
-import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-6';
-import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-6';
-import { TopBarUI } from './ui/topBar.js?v=20261216-6';
-import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-6';
-import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-6';
-import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-6';
-import { SimulationViewUI } from './ui/simulationView.js?v=20261216-6';
+import { StateStore, formatSimTime } from './core/stateStore.js?v=20261216-7';
+import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-7';
+import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-7';
+import { TopBarUI } from './ui/topBar.js?v=20261216-7';
+import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-7';
+import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-7';
+import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-7';
+import { SimulationViewUI } from './ui/simulationView.js?v=20261216-7';
 
 function initApp() {
   const stateStore = new StateStore();
@@ -18,6 +18,11 @@ function initApp() {
   const viewportContainer = document.getElementById('viewport-canvas-wrap');
   const viewport = new ViewportManager(viewportContainer, stateStore, (clickedObj) => {
     stateStore.ui.selectedObject = clickedObj;
+    // Automatically switch inspector to [재고·설비 제어] when clicking 3D equipment
+    if (clickedObj.kind !== 'customer' && stateStore.ui.activeInspectorTab !== 'control') {
+      stateStore.ui.activeInspectorTab = 'control';
+      inspector.syncTabVisibility();
+    }
     inspector.render(true);
   });
 

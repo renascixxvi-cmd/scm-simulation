@@ -127,6 +127,8 @@ export class MockLiveBroker extends DataAdapter {
           m.status = 'rinsing';
           m.busyUntilSimSec = now + 35;
           m.faultCode = '원격 세척 진행 중';
+          st.deviceLogs.unshift({ simTimeSec: now, text: `${m.label} 원격 세척(Rinse) 실행` });
+          if (st.deviceLogs.length > 15) st.deviceLogs.pop();
           this.stateStore.recordEvent(storeId, 'info', `${st.code} ${m.label} 원격 세척(Rinse) 시작`);
         }
         break;
@@ -138,6 +140,8 @@ export class MockLiveBroker extends DataAdapter {
           m.status = 'rebooting';
           m.busyUntilSimSec = now + 50;
           m.faultCode = '원격 리부트 중';
+          st.deviceLogs.unshift({ simTimeSec: now, text: `${m.label} 원격 리부트 실행` });
+          if (st.deviceLogs.length > 15) st.deviceLogs.pop();
           this.stateStore.recordEvent(storeId, 'info', `${st.code} ${m.label} 원격 리부트 실행`);
         }
         break;
@@ -146,7 +150,22 @@ export class MockLiveBroker extends DataAdapter {
       case 'reset_icemaker': {
         st.iceMaker.status = 'online';
         st.iceMaker.producing = true;
+        st.iceMaker.overheating = false;
+        st.iceMaker.condenserTempC = 35.8;
+        st.iceMaker.productionRatePct = 100;
+        st.deviceLogs.unshift({ simTimeSec: now, text: '제빙기 사이클 리셋 및 응축기 정상화' });
+        if (st.deviceLogs.length > 15) st.deviceLogs.pop();
         this.stateStore.recordEvent(storeId, 'info', `${st.code} 제빙기 원격 재가동 완료`);
+        break;
+      }
+
+      case 'restart_kiosk': {
+        st.kiosk.lagFault = false;
+        st.kiosk.pgLatencyMs = 115;
+        st.kiosk.status = 'online';
+        st.deviceLogs.unshift({ simTimeSec: now, text: '키오스크 앱 원격 재시작 -> PG 응답 정상화(115ms)' });
+        if (st.deviceLogs.length > 15) st.deviceLogs.pop();
+        this.stateStore.recordEvent(storeId, 'info', `${st.code} 키오스크 앱 원격 재시작 완료`);
         break;
       }
 
@@ -438,6 +457,40 @@ export class MockLiveBroker extends DataAdapter {
         freshSlot.price = freshSlot.basePrice;
         freshSlot.stock = Math.max(4, freshSlot.stock);
         this.stateStore.recordEvent('store-3', 'warning', `[돌발주입] 3호점 자판기 [${freshSlot.name}] 소비기한 임박(D-1)`);
+        break;
+      }
+
+      case 'grinder_degrade': {
+        const st1 = this.stateStore.stores['store-1'];
+        const m = st1.machines[0];
+        m.degrading = true;
+        m.shotTimeSec = 32.8;
+        m.brewPressureBar = 7.7;
+        m.status = 'warning';
+        m.faultCode = '그라인더 막힘 전조 (추출 32.8초 지연)';
+        st1.deviceLogs.unshift({ simTimeSec: now, text: `${m.label} 추출 30초 초과 전조 감지` });
+        this.stateStore.recordEvent('store-1', 'warning', '[전조주입] 1호점 커피머신 A 그라인더 막힘 전조 발생');
+        break;
+      }
+
+      case 'icemaker_overheat': {
+        const st2 = this.stateStore.stores['store-2'];
+        st2.iceMaker.overheating = true;
+        st2.iceMaker.condenserTempC = 49.5;
+        st2.iceMaker.productionRatePct = 58;
+        st2.iceMaker.status = 'warning';
+        st2.deviceLogs.unshift({ simTimeSec: now, text: '제빙기 응축기 과열(49.5°C) · 생산 속도 저하' });
+        this.stateStore.recordEvent('store-2', 'warning', '[전조주입] 2호점 제빙기 응축기 과열 전조 발생');
+        break;
+      }
+
+      case 'kiosk_lag': {
+        const st1 = this.stateStore.stores['store-1'];
+        st1.kiosk.lagFault = true;
+        st1.kiosk.pgLatencyMs = 980;
+        st1.kiosk.status = 'critical';
+        st1.deviceLogs.unshift({ simTimeSec: now, text: '키오스크 PG 통신 지연 급등 (980ms)' });
+        this.stateStore.recordEvent('store-1', 'danger', '[전조주입] 1호점 키오스크 통신·PG 응답 지연(980ms)');
         break;
       }
     }

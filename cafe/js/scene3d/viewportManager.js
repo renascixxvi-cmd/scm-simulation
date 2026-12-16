@@ -23,6 +23,7 @@ const THREE = window.THREE;
 const STATUS_HEX = {
   online: 0x16a34a,
   warning: 0xd97706,
+  critical: 0xea580c,
   fault: 0xdc2626,
   rinsing: 0x2563eb,
   rebooting: 0x2563eb,
@@ -31,6 +32,7 @@ const STATUS_HEX = {
 const STATUS_CSS = {
   online: '#16a34a',
   warning: '#d97706',
+  critical: '#ea580c',
   fault: '#dc2626',
   rinsing: '#2563eb',
   rebooting: '#2563eb',
@@ -343,6 +345,11 @@ export class ViewportManager {
       hit.object.getWorldPosition(worldPos);
       this.selectionRing.position.set(worldPos.x, 0.055, worldPos.z);
       this.selectionRing.visible = true;
+      // Smoothly focus camera on clicked equipment (when not in CCTV mode)
+      if (!this.cctvMode && hit.object.userData.kind !== 'customer') {
+        this.camTargetGoal.set(worldPos.x, 0.55, worldPos.z);
+        this.sphericalGoal.radius = Math.min(this.sphericalGoal.radius, 11.5);
+      }
       this.onObjectClick(hit.object.userData);
     }
   }

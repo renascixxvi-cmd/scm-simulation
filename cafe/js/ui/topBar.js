@@ -92,6 +92,21 @@ export class TopBarUI {
       }
       if (st.trash.fillPct >= 85) alertCount += 1;
       if (st.env.co2Ppm >= 1100) alertCount += 1;
+
+      // Update per-store health status dot in top navigation tab
+      const dotEl = document.getElementById(`tab-dot-${st.id}`);
+      if (dotEl) {
+        const statuses = [
+          ...st.machines.map((m) => m.status),
+          st.iceMaker.status,
+          st.vending.status,
+          st.kiosk.status,
+          st.trash.status,
+        ];
+        const hasSevere = statuses.includes('fault') || statuses.includes('critical');
+        const hasWarn = statuses.includes('warning') || st.env.co2Ppm >= 1050;
+        dotEl.className = `tab-status-dot ${hasSevere ? 'dot-red' : hasWarn ? 'dot-amber' : 'dot-green'}`;
+      }
     });
 
     const displayTime = dvrSnap ? dvrSnap.simTimeSec : this.stateStore.simTimeSec;

@@ -385,3 +385,56 @@ export function drawSimulationCompareChart(canvas, series) {
     }
   });
 }
+
+/**
+ * Compact 30-Min Predictive Telemetry Mini Trend Sparkline
+ */
+export function drawMiniTrendSparkline(canvas, values, threshold = null, lineColor = '#2563eb') {
+  if (!canvas || !values || values.length < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || 280;
+  const h = canvas.clientHeight || 34;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+
+  const pad = 4;
+  const all = threshold !== null ? [...values, threshold] : values;
+  const minV = Math.min(...all) * 0.96;
+  const maxV = Math.max(...all) * 1.04;
+  const span = Math.max(0.5, maxV - minV);
+
+  if (threshold !== null) {
+    const ty = pad + (h - pad * 2) * (1 - (threshold - minV) / span);
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, ty);
+    ctx.lineTo(w, ty);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.beginPath();
+  values.forEach((v, i) => {
+    const x = pad + ((w - pad * 2) * i) / (values.length - 1);
+    const y = pad + (h - pad * 2) * (1 - (v - minV) / span);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Latest value dot
+  const lastX = w - pad;
+  const lastY = pad + (h - pad * 2) * (1 - (values[values.length - 1] - minV) / span);
+  ctx.fillStyle = lineColor;
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+}

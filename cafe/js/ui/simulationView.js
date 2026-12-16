@@ -65,6 +65,27 @@ const SCENARIOS = [
     desc: '3호점 자판기 신선 디저트 소비기한 임박(D-1)으로 마감 할인 미적용 시 전액 폐기 로스가 발생하는 상황',
     defaults: { trafficDeltaPct: 0, outsideTempC: 26, targetStore: 'store-3' },
   },
+  {
+    id: 'grinder_degrade',
+    title: '[전조] 커피머신 그라인더 막힘 지연',
+    tag: '1호점 머신 A',
+    desc: '완전 고장 전 1샷 추출 시간이 26초 -> 36초로 서서히 악화되는 전조 증상 (예방 린스 시점 포착)',
+    defaults: { trafficDeltaPct: 15, outsideTempC: 28, targetStore: 'store-1' },
+  },
+  {
+    id: 'icemaker_overheat',
+    title: '[전조] 제빙기 응축기 과열 · 생산 저하',
+    tag: '2호점 제빙기',
+    desc: '필터 먼지 누적으로 응축기 온도가 49.5°C까지 상승해 얼음 생산 효율이 58%로 떨어지는 전조 상황',
+    defaults: { trafficDeltaPct: 10, outsideTempC: 32, targetStore: 'store-2' },
+  },
+  {
+    id: 'kiosk_lag',
+    title: '[전조] 키오스크 통신·PG 응답 지연',
+    tag: '1호점 키오스크',
+    desc: '결제 응답 지연이 980ms까지 급등해 대기열 정체와 기회손실이 누적되는 전조 상황',
+    defaults: { trafficDeltaPct: 20, outsideTempC: 27, targetStore: 'store-1' },
+  },
 ];
 
 const HORIZONS = [
@@ -219,6 +240,20 @@ export class SimulationViewUI {
         stockoutLossNoAi = 0.19;
         stockoutLossWithAi = 0.03; // AI Level 1 applies 30% closing discount to recover cost
         riskNote = '신선 간식 기한 임박 -> AI 30% 마감 할인 자동 적용으로 폐기 로스 방어';
+      } else if (scId === 'grinder_degrade' && st.id === 'store-1') {
+        abandonNoAi += 0.28;
+        abandonWithAi += 0.05;
+        riskNote = '그라인더 막힘 전조 -> 대기자 없을 때 AI 원격 린스 승인으로 완전 정지 사전 차단';
+      } else if (scId === 'icemaker_overheat' && st.id === 'store-2') {
+        stockoutLossNoAi = 0.24;
+        stockoutLossWithAi = 0.06;
+        powerMultNoAi += 0.16;
+        powerMultWithAi += 0.04;
+        riskNote = '응축기 과열 전조 -> AI 제빙 사이클 리셋 및 얼음 수량 관리로 품절 방어';
+      } else if (scId === 'kiosk_lag' && st.id === 'store-1') {
+        abandonNoAi += 0.34;
+        abandonWithAi += 0.06;
+        riskNote = '키오스크 PG 지연 -> AI 원격 앱 재시작 승인으로 대기 이탈 기회손실 차단';
       }
 
       const revNoAi = scenOrders * (1 - Math.min(0.85, abandonNoAi + stockoutLossNoAi)) * avgOrderPrice;

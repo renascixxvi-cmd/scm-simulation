@@ -5,7 +5,7 @@
 
 import { MENU_CATALOG } from '../config/stores.js';
 import { formatSimTime, formatKRW } from '../core/stateStore.js';
-import { drawCashflowChart } from './charts.js';
+import { drawCashflowChart, drawMiniTrendSparkline } from './charts.js';
 
 export class InspectorPanelUI {
   constructor(stateStore, dataAdapter, financeEngine, aiOpsEngine) {
@@ -25,6 +25,7 @@ export class InspectorPanelUI {
     this.elLlmKey = document.getElementById('ai-llm-key');
 
     this.lastRenderMs = 0;
+    this.controlFilterIssuesOnly = false;
     this.bindEvents();
   }
 
@@ -94,6 +95,10 @@ export class InspectorPanelUI {
         this.dataAdapter.sendCommand(storeId, 'vending_fix_cooling', {});
       } else if (cmd === 'vending_restock') {
         this.dataAdapter.sendCommand(storeId, 'vending_restock', {});
+      } else if (cmd === 'restart_kiosk') {
+        this.dataAdapter.sendCommand(storeId, 'restart_kiosk', {});
+      } else if (cmd === 'filter_devices') {
+        this.controlFilterIssuesOnly = val === 'issues';
       } else if (cmd === 'ai_approve') {
         this.aiOpsEngine.approveAction(this.stateStore, id);
       } else if (cmd === 'ai_reject') {
@@ -252,8 +257,13 @@ export class InspectorPanelUI {
       title = `${st.code} · 무인 키오스크`;
       bodyHtml = `
         <div class="kv-grid">
+          <div><span class="kv-label">상태</span><span class="status-pill status-${st.kiosk.status}">${st.kiosk.status.toUpperCase()}</span></div>
+          <div><span class="kv-label">PG 응답지연</span><strong class="${st.kiosk.pgLatencyMs >= 550 ? 'text-red' : ''}">${Math.round(st.kiosk.pgLatencyMs)} ms</strong></div>
           <div><span class="kv-label">대기열</span><strong>${st.kiosk.queueLength}명</strong></div>
-          <div><span class="kv-label">품절 메뉴</span><strong>${st.kiosk.soldOutMenuIds.length}종</strong></div>
+          <div><span class="kv-label">영수증 용지</span><strong>${Math.round(st.kiosk.receiptPaperPct)}%</strong></div>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <button class="btn btn-xs btn-primary" data-cmd="restart_kiosk" data-store="${st.id}">키오스크 앱 원격 재시작</button>
         </div>
         <div class="chip-grid">
           ${MENU_CATALOG.map((m) => {
@@ -350,9 +360,11 @@ export class InspectorPanelUI {
         acc.vmOrders += f.vendingOrderCount;
         acc.savedRev += f.abandonmentSavedRevenue;
         acc.savedCnt += f.abandonmentSavedCount;
+        acc.oppLoss += f.equipmentOpportunityLoss;
+        acc.oppLossCnt += f.equipmentOpportunityLossCount;
         return acc;
       },
-      { gross: 0, net: 0, bom: 0, card: 0, elec: 0, fixed: 0, profit: 0, orders: 0, dailyFixed: 0, vmRev: 0, vmCost: 0, vmWaste: 0, vmOrders: 0, savedRev: 0, savedCnt: 0 }
+      { gross: 0, net: 0, bom: 0, card: 0, elec: 0, fixed: 0, profit: 0, orders: 0, dailyFixed: 0, vmRev: 0, vmCost: 0, vmWaste: 0, vmOrders: 0, savedRev: 0, savedCnt: 0, oppLoss: 0, oppLossCnt: 0 }
     );
     const coffeeRev = agg.gross - agg.vmRev;
     const coffeeCost = agg.bom - agg.vmCost;
@@ -405,6 +417,7 @@ export class InspectorPanelUI {
             <span>실시간 추정 영업이익</span>
             <strong class="${agg.profit >= 0 ? 'text-green' : 'text-red'}">${formatKRW(agg.profit)}</strong>
           </div>
+          ${agg.oppLoss > 0 ? `<div class="pnl-row sub" style="margin-top:4px;"><span>[참고] 설비 장애·지연 기회손실 (${agg.oppLossCnt}건)</span><span class="text-red">-${formatKRW(agg.oppLoss)}</span></div>` : ''}
         </div>
       </section>
 
@@ -520,9 +533,13 @@ export class InspectorPanelUI {
 
       <section class="panel-section">
         <div class="section-head">
-          <h3>설비 텔레메트리 및 원격 제어</h3>
+          <h3>설비 상태 관제 및 고장 전조</h3>
+          <div class="btn-row">
+            <button class="btn btn-xs ${!this.controlFilterIssuesOnly ? 'btn-primary' : ''}" data-cmd="filter_devices" data-val="all">전체 기기</button>
+            <button class="btn btn-xs ${this.controlFilterIssuesOnly ? 'btn-danger' : ''}" data-cmd="filter_devices" data-val="issues">주의·장애만</button>
+          </div>
         </div>
-        ${st.machines.map((m) => `
+        ${st.machines.filter((m) => !this.controlFilterIssuesOnly || m.status !== 'online').map((m) => `
           <div class="device-card">
             <div class="device-head">
               <strong>${m.label}</strong>
@@ -532,15 +549,42 @@ export class InspectorPanelUI {
               <span>보일러 ${m.boilerTempC.toFixed(1)}°C</span>
               <span>압력 ${m.brewPressureBar.toFixed(1)}bar</span>
               <span>추출 ${m.shotTimeSec.toFixed(1)}초</span>
+              <span>찌꺼기 ${Math.round(m.groundsBinPct)}%</span>
             </div>
+            <div class="mini-trend-wrap"><canvas id="trend-machine-${m.id}" height="30"></canvas></div>
             ${m.faultCode ? `<div class="alert-line alert-danger">${m.faultCode}</div>` : ''}
             <div class="btn-row">
-              <button class="btn btn-xs" data-cmd="rinse_machine" data-store="${st.id}" data-id="${m.id}">원격 세척</button>
+              <button class="btn btn-xs" data-cmd="rinse_machine" data-store="${st.id}" data-id="${m.id}">원격 세척 (${Math.round(m.minsSinceRinse)}분 경과)</button>
               <button class="btn btn-xs btn-primary" data-cmd="reboot_machine" data-store="${st.id}" data-id="${m.id}">원격 리부트</button>
             </div>
           </div>
         `).join('')}
 
+        ${(!this.controlFilterIssuesOnly || st.iceMaker.status !== 'online') ? `
+        <div class="device-card">
+          <div class="device-head">
+            <strong>제빙기 (응축기 ${st.iceMaker.condenserTempC.toFixed(1)}°C · 효율 ${st.iceMaker.productionRatePct}%)</strong>
+            <span class="status-pill status-${st.iceMaker.status}">${st.iceMaker.status.toUpperCase()}</span>
+          </div>
+          <div class="mini-trend-wrap"><canvas id="trend-icemaker-${st.id}" height="30"></canvas></div>
+          <div class="btn-row">
+            <button class="btn btn-xs btn-primary" data-cmd="reset_icemaker" data-store="${st.id}">제빙 사이클 리셋</button>
+          </div>
+        </div>` : ''}
+
+        ${(!this.controlFilterIssuesOnly || st.kiosk.status !== 'online') ? `
+        <div class="device-card">
+          <div class="device-head">
+            <strong>무인 키오스크 (PG 응답 ${Math.round(st.kiosk.pgLatencyMs)}ms · 용지 ${Math.round(st.kiosk.receiptPaperPct)}%)</strong>
+            <span class="status-pill status-${st.kiosk.status}">${st.kiosk.status.toUpperCase()}</span>
+          </div>
+          <div class="mini-trend-wrap"><canvas id="trend-kiosk-${st.id}" height="30"></canvas></div>
+          <div class="btn-row">
+            <button class="btn btn-xs btn-primary" data-cmd="restart_kiosk" data-store="${st.id}">키오스크 앱 원격 재시작</button>
+          </div>
+        </div>` : ''}
+
+        ${(!this.controlFilterIssuesOnly || st.env.co2Ppm >= 1050) ? `
         <div class="device-card">
           <div class="device-head">
             <strong>냉난방·공기질 (${st.env.tempC.toFixed(1)}°C / CO2 ${Math.round(st.env.co2Ppm)}ppm)</strong>
@@ -554,14 +598,14 @@ export class InspectorPanelUI {
             <span class="temp-readout">${st.hvac.targetTempC.toFixed(1)}°C</span>
             <button class="btn btn-xs" data-cmd="hvac_temp_delta" data-store="${st.id}" data-val="1">+1°C</button>
           </div>
-        </div>
+        </div>` : ''}
 
+        ${!this.controlFilterIssuesOnly ? `
         <div class="device-card">
           <div class="device-head">
-            <strong>제빙기 · 출입문 · 매장 스피커(TTS)</strong>
+            <strong>출입문 · 매장 스피커(TTS)</strong>
           </div>
           <div class="btn-row">
-            <button class="btn btn-xs" data-cmd="reset_icemaker" data-store="${st.id}">제빙기 리셋</button>
             <button class="btn btn-xs" data-cmd="door_open" data-store="${st.id}">출입문 개방</button>
             <button class="btn btn-xs ${st.door.locked ? 'btn-danger' : ''}" data-cmd="door_lock" data-store="${st.id}" data-val="${!st.door.locked}">${st.door.locked ? '출입문 잠금해제' : '출입문 잠금'}</button>
           </div>
@@ -569,8 +613,9 @@ export class InspectorPanelUI {
             <input id="tts-input-${st.id}" class="input-sm" type="text" placeholder="안내방송 문구 입력 (예: 1인 1음료 안내)" />
             <button class="btn btn-xs btn-primary" data-cmd="broadcast_tts" data-store="${st.id}">TTS 송출</button>
           </div>
-        </div>
+        </div>` : ''}
 
+        ${(!this.controlFilterIssuesOnly || st.vending.status !== 'online') ? `
         <div class="device-card">
           <div class="device-head">
             <strong>멀티 자판기 (${st.vending.internalTempC.toFixed(1)}°C · 재고 ${st.vending.stockPct}%)</strong>
@@ -581,6 +626,7 @@ export class InspectorPanelUI {
             <span>투출센서 ${st.vending.dropSensorStatus.toUpperCase()}</span>
             <span>최단기한 D-${st.vending.minExpiryDays}</span>
           </div>
+          <div class="mini-trend-wrap"><canvas id="trend-vending-${st.id}" height="30"></canvas></div>
           ${st.vending.lastFaultNote ? `<div class="alert-line alert-danger">${st.vending.lastFaultNote}</div>` : ''}
           <div class="btn-row" style="margin-bottom:8px;">
             ${st.vending.dropSensorStatus === 'jam' ? `<button class="btn btn-xs btn-primary" data-cmd="vending_clear_jam" data-store="${st.id}">모터 재구동</button>` : ''}
@@ -601,8 +647,9 @@ export class InspectorPanelUI {
               </div>
             `).join('')}
           </div>
-        </div>
+        </div>` : ''}
 
+        ${!this.controlFilterIssuesOnly ? `
         <div class="device-card">
           <div class="device-head">
             <strong>키오스크 메뉴 일시 품절 제어</strong>
@@ -613,9 +660,37 @@ export class InspectorPanelUI {
               return `<button class="btn btn-xs ${isOut ? 'btn-danger' : ''}" data-cmd="toggle_soldout" data-store="${st.id}" data-id="${m.id}" data-val="${!isOut}">${m.name} ${isOut ? '품절' : '판매중'}</button>`;
             }).join('')}
           </div>
+        </div>` : ''}
+
+        <div class="device-card">
+          <div class="device-head">
+            <strong>기기 단위 실시간 이벤트 로그</strong>
+          </div>
+          <div class="log-list">
+            ${st.deviceLogs.length === 0
+              ? '<p class="muted-text">최근 기기 상태 변화 이력이 없습니다.</p>'
+              : st.deviceLogs.slice(0, 5).map((l) => `
+                <div class="log-item">
+                  <span class="log-time">${formatSimTime(l.simTimeSec)}</span>
+                  <span>${l.text}</span>
+                </div>
+              `).join('')}
+          </div>
         </div>
       </section>
     `;
+
+    // Render 30-min predictive mini trend sparklines
+    st.machines.forEach((m) => {
+      const c = document.getElementById(`trend-machine-${m.id}`);
+      if (c) drawMiniTrendSparkline(c, m.shotTimeHistory, 30.5, m.status !== 'online' ? '#dc2626' : '#2563eb');
+    });
+    const cIce = document.getElementById(`trend-icemaker-${st.id}`);
+    if (cIce) drawMiniTrendSparkline(cIce, st.iceMaker.condenserHistory, 44, st.iceMaker.status !== 'online' ? '#dc2626' : '#2563eb');
+    const cKiosk = document.getElementById(`trend-kiosk-${st.id}`);
+    if (cKiosk) drawMiniTrendSparkline(cKiosk, st.kiosk.latencyHistory, 550, st.kiosk.status !== 'online' ? '#dc2626' : '#16a34a');
+    const cVm = document.getElementById(`trend-vending-${st.id}`);
+    if (cVm) drawMiniTrendSparkline(cVm, st.vending.tempHistory, 8.5, st.vending.status !== 'online' ? '#dc2626' : '#2563eb');
   }
 
   // =========================================================================

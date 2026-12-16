@@ -37,18 +37,36 @@ export class TelemetryEngine {
 
   step(stateStore, dtSimSec) {
     const dtHours = dtSimSec / 3600;
+    const dtMin = dtSimSec / 60;
     const now = stateStore.simTimeSec;
 
     stateStore.getStoreList().forEach((st) => {
-      // 1. Ice maker automatic production
+      // 1. Ice maker automatic production + condenser overheat predictive telemetry
       const maxIce = st.config.inventoryMax.iceKg;
-      if (st.iceMaker.status === 'online') {
+      if (st.iceMaker.overheating) {
+        st.iceMaker.condenserTempC = Math.min(58, st.iceMaker.condenserTempC + 0.35 * dtMin);
+        st.iceMaker.productionRatePct = Math.max(35, Math.round(100 - (st.iceMaker.condenserTempC - 38) * 3.5));
+      } else {
+        st.iceMaker.condenserTempC += (35.8 - st.iceMaker.condenserTempC) * Math.min(1, dtMin * 0.25) + (Math.random() - 0.5) * 0.08;
+        st.iceMaker.productionRatePct = 100;
+      }
+
+      if (st.iceMaker.status !== 'fault') {
+        if (st.iceMaker.condenserTempC >= 50) {
+          st.iceMaker.status = 'critical';
+        } else if (st.iceMaker.condenserTempC >= 44) {
+          st.iceMaker.status = 'warning';
+        } else {
+          st.iceMaker.status = 'online';
+        }
+
         if (st.inventory.iceKg < maxIce) {
           st.iceMaker.producing = true;
-          st.iceMaker.powerKw = 0.42;
+          st.iceMaker.powerKw = st.iceMaker.overheating ? 0.56 : 0.42;
+          const rateMult = st.iceMaker.productionRatePct / 100;
           st.inventory.iceKg = Math.min(
             maxIce,
-            st.inventory.iceKg + st.config.iceProductionKgPerHr * dtHours
+            st.inventory.iceKg + st.config.iceProductionKgPerHr * rateMult * dtHours
           );
         } else {
           st.iceMaker.producing = false;
@@ -59,16 +77,30 @@ export class TelemetryEngine {
         st.iceMaker.powerKw = 0.04;
       }
 
+      // 1B. Kiosk network/PG latency predictive telemetry
+      const ks = st.kiosk;
+      if (ks.lagFault) {
+        ks.pgLatencyMs = Math.min(1850, ks.pgLatencyMs + 42 * dtMin);
+      } else {
+        ks.pgLatencyMs += (118 - ks.pgLatencyMs) * Math.min(1, dtMin * 0.3) + (Math.random() - 0.5) * 8;
+      }
+      ks.status = ks.pgLatencyMs >= 1100 ? 'critical' : ks.pgLatencyMs >= 550 ? 'warning' : 'online';
+
       // 2. Coffee machines predictive telemetry drift & recovery
       let machinesPowerKw = 0;
       st.machines.forEach((m) => {
+        m.minsSinceRinse += dtMin;
         if (m.status === 'rinsing' || m.status === 'rebooting') {
           if (now >= m.busyUntilSimSec) {
             m.status = 'online';
+            m.degrading = false;
             m.faultCode = null;
             m.boilerTempC = 93.2;
             m.brewPressureBar = 9.0;
             m.shotTimeSec = 25.4;
+            m.minsSinceRinse = 0;
+            st.deviceLogs.unshift({ simTimeSec: now, text: `${m.label} 원격 조치 완료 -> 정상 복구` });
+            if (st.deviceLogs.length > 15) st.deviceLogs.pop();
           }
           machinesPowerKw += 0.9;
         } else if (m.status === 'fault') {
@@ -76,21 +108,26 @@ export class TelemetryEngine {
           m.brewPressureBar += (3.2 - m.brewPressureBar) * Math.min(1, dtSimSec * 0.05);
           machinesPowerKw += 0.2;
         } else {
-          // Subtle physical telemetry fluctuation
           const isBusy = now < m.busyUntilSimSec;
           const targetBoiler = isBusy ? 92.6 : 93.4;
           m.boilerTempC += (targetBoiler - m.boilerTempC) * 0.08 + (Math.random() - 0.5) * 0.15;
-          m.brewPressureBar += (9.0 - m.brewPressureBar) * 0.08 + (Math.random() - 0.5) * 0.06;
+          m.brewPressureBar += ((m.degrading ? 7.7 : 9.0) - m.brewPressureBar) * 0.08 + (Math.random() - 0.5) * 0.06;
 
-          // Gradual shot-time drift as shots accumulate (grind/scale wear)
-          if (m.status === 'warning') {
-            m.shotTimeSec = Math.min(44, m.shotTimeSec + dtSimSec * 0.008);
+          if (m.degrading) {
+            m.shotTimeSec = Math.min(43, m.shotTimeSec + dtMin * 0.85);
           } else {
             m.shotTimeSec += (25.5 + Math.min(4, m.shotsToday * 0.03) - m.shotTimeSec) * 0.03;
-            if (m.shotTimeSec > 34.5 || m.boilerTempC < 88.5 || m.brewPressureBar < 7.6) {
-              m.status = 'warning';
-              m.faultCode = '추출 지연 전조 (압력/분쇄 점검)';
-            }
+          }
+
+          if (m.shotTimeSec >= 36.5) {
+            m.status = 'critical';
+            m.faultCode = '추출 심각 지연 (그라인더 막힘 임박)';
+          } else if (m.shotTimeSec > 30.5 || m.boilerTempC < 89.0 || m.brewPressureBar < 7.9) {
+            m.status = 'warning';
+            m.faultCode = '추출 지연 전조 (압력/분쇄 점검)';
+          } else {
+            m.status = 'online';
+            m.faultCode = null;
           }
           machinesPowerKw += isBusy ? 1.45 : 0.32;
         }
@@ -98,7 +135,6 @@ export class TelemetryEngine {
 
       // 2B. Vending Machine 24h Refrigeration Physics, Telemetry & Expiry Check
       const vm = st.vending;
-      const dtMin = dtSimSec / 60;
       if (vm.coolingFault) {
         vm.internalTempC = Math.min(16.5, vm.internalTempC + 0.18 * dtMin);
         vm.compressorKw = 0.62;
@@ -122,11 +158,24 @@ export class TelemetryEngine {
       vm.dropSensorStatus = hasJam ? 'jam' : 'ok';
 
       if (hasJam || vm.coolingFault || vm.internalTempC > 8.5) {
-        vm.status = 'fault';
+        vm.status = vm.coolingFault && vm.internalTempC > 10 ? 'fault' : 'critical';
       } else if (vm.stockPct < 35 || vm.minExpiryDays <= 1) {
         vm.status = 'warning';
       } else {
         vm.status = 'online';
+      }
+
+      // Sample mini trend sparkline histories periodically (~every 20 sim-sec)
+      if (!st._lastTrendSampleSec || now - st._lastTrendSampleSec >= 20) {
+        st._lastTrendSampleSec = now;
+        const pushHist = (arr, val) => {
+          arr.push(Number(val.toFixed(1)));
+          if (arr.length > 18) arr.shift();
+        };
+        st.machines.forEach((m) => pushHist(m.shotTimeHistory, m.shotTimeSec));
+        pushHist(st.iceMaker.condenserHistory, st.iceMaker.condenserTempC);
+        pushHist(st.kiosk.latencyHistory, st.kiosk.pgLatencyMs);
+        pushHist(vm.tempHistory, vm.internalTempC);
       }
 
       // 3. Total store instantaneous power (kW) — includes 24h vending compressor base load

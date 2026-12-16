@@ -108,6 +108,41 @@ export class AiOpsEngine {
           );
         }
       });
+      // 2E. Kiosk PG Latency Critical -> Propose remote kiosk app restart
+      if (st.kiosk.status === 'critical' || st.kiosk.pgLatencyMs >= 800) {
+        const dedupeKey = `kiosk-lag-${st.id}`;
+        if (!this.hasPendingCard(stateStore, dedupeKey)) {
+          this.addPendingCard(stateStore, {
+            dedupeKey,
+            storeId: st.id,
+            storeCode: st.code,
+            severity: 'danger',
+            title: `${st.code} 키오스크 통신 지연(${Math.round(st.kiosk.pgLatencyMs)}ms) 원격 재시작`,
+            diagnosis: `PG 응답 지연으로 결제 대기열이 정체되고 기회손실이 누적 중입니다.`,
+            impact: '약 15초간 키오스크 앱 재시작 후 응답 속도(115ms) 즉시 정상화',
+            actionLabel: '키오스크 앱 재시작 승인',
+            command: { storeId: st.id, type: 'restart_kiosk', payload: {} },
+          });
+        }
+      }
+
+      // 2F. Ice Maker Overheat Warning/Critical -> Propose cycle reset
+      if (st.iceMaker.overheating && st.iceMaker.condenserTempC >= 46) {
+        const dedupeKey = `ice-heat-${st.id}`;
+        if (!this.hasPendingCard(stateStore, dedupeKey)) {
+          this.addPendingCard(stateStore, {
+            dedupeKey,
+            storeId: st.id,
+            storeCode: st.code,
+            severity: 'warning',
+            title: `${st.code} 제빙기 응축기 과열(${st.iceMaker.condenserTempC.toFixed(1)}°C) 사이클 리셋`,
+            diagnosis: `응축기 온도 상승으로 얼음 생산 효율이 ${st.iceMaker.productionRatePct}%로 저하되었습니다.`,
+            impact: '원격 제빙 사이클 리셋 및 다음 순회 시 필터 청소 항목 등록',
+            actionLabel: '제빙 사이클 리셋 승인',
+            command: { storeId: st.id, type: 'reset_icemaker', payload: {} },
+          });
+        }
+      }
     });
   }
 
@@ -132,9 +167,9 @@ export class AiOpsEngine {
   // =========================================================================
   runLevel2Proposals(stateStore) {
     stateStore.getStoreList().forEach((st) => {
-      // 2A. Machine fault or predictive warning -> Propose Remote Reboot / Rinse
+      // 2A. Machine fault or predictive warning/critical -> Propose Remote Reboot / Rinse
       st.machines.forEach((m) => {
-        if (m.status === 'fault' || m.status === 'warning') {
+        if (m.status === 'fault' || m.status === 'warning' || m.status === 'critical') {
           const dedupeKey = `machine-${st.id}-${m.id}-${m.status}`;
           if (!this.hasPendingCard(stateStore, dedupeKey)) {
             const isFault = m.status === 'fault';
@@ -217,6 +252,41 @@ export class AiOpsEngine {
             impact: '식중독·변질 클레임 사전 차단 및 상온 스낵 매출 유지',
             actionLabel: '냉장 슬롯만 판매 중단',
             command: { storeId: st.id, type: 'vending_lock_chilled', payload: {} },
+          });
+        }
+      }
+      // 2E. Kiosk PG Latency Critical -> Propose remote kiosk app restart
+      if (st.kiosk.status === 'critical' || st.kiosk.pgLatencyMs >= 800) {
+        const dedupeKey = `kiosk-lag-${st.id}`;
+        if (!this.hasPendingCard(stateStore, dedupeKey)) {
+          this.addPendingCard(stateStore, {
+            dedupeKey,
+            storeId: st.id,
+            storeCode: st.code,
+            severity: 'danger',
+            title: `${st.code} 키오스크 통신 지연(${Math.round(st.kiosk.pgLatencyMs)}ms) 원격 재시작`,
+            diagnosis: `PG 응답 지연으로 결제 대기열이 정체되고 기회손실이 누적 중입니다.`,
+            impact: '약 15초간 키오스크 앱 재시작 후 응답 속도(115ms) 즉시 정상화',
+            actionLabel: '키오스크 앱 재시작 승인',
+            command: { storeId: st.id, type: 'restart_kiosk', payload: {} },
+          });
+        }
+      }
+
+      // 2F. Ice Maker Overheat Warning/Critical -> Propose cycle reset
+      if (st.iceMaker.overheating && st.iceMaker.condenserTempC >= 46) {
+        const dedupeKey = `ice-heat-${st.id}`;
+        if (!this.hasPendingCard(stateStore, dedupeKey)) {
+          this.addPendingCard(stateStore, {
+            dedupeKey,
+            storeId: st.id,
+            storeCode: st.code,
+            severity: 'warning',
+            title: `${st.code} 제빙기 응축기 과열(${st.iceMaker.condenserTempC.toFixed(1)}°C) 사이클 리셋`,
+            diagnosis: `응축기 온도 상승으로 얼음 생산 효율이 ${st.iceMaker.productionRatePct}%로 저하되었습니다.`,
+            impact: '원격 제빙 사이클 리셋 및 다음 순회 시 필터 청소 항목 등록',
+            actionLabel: '제빙 사이클 리셋 승인',
+            command: { storeId: st.id, type: 'reset_icemaker', payload: {} },
           });
         }
       }
