@@ -936,6 +936,35 @@ function initEvents() {
     });
   });
 
+  // Restore & persist Gemini/Vertex API key locally in browser only (never committed to GitHub)
+  const KEY_STORAGE = 'scm_factory_gemini_api_key';
+  const keyInput = $('inp-gemini-key');
+  if (keyInput) {
+    try {
+      const saved = window.localStorage.getItem(KEY_STORAGE);
+      if (saved) {
+        keyInput.value = saved;
+        if ($('gemini-status')) {
+          $('gemini-status').style.color = '#047857';
+          $('gemini-status').textContent = saved.startsWith('AQ.')
+            ? '✓ 브라우저 로컬 저장됨 (Vertex Express 키)'
+            : '✓ 브라우저 로컬 저장됨 (Gemini 키)';
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    keyInput.addEventListener('change', () => {
+      try {
+        const val = keyInput.value.trim();
+        if (val) window.localStorage.setItem(KEY_STORAGE, val);
+        else window.localStorage.removeItem(KEY_STORAGE);
+      } catch {
+        // ignore storage errors
+      }
+    });
+  }
+
   // Gemini key test
   $('btn-test-key').addEventListener('click', async () => {
     const key = $('inp-gemini-key').value.trim();
@@ -945,15 +974,16 @@ function initEvents() {
       status.textContent = 'API 키를 입력해 주세요.';
       return;
     }
+    try { window.localStorage.setItem(KEY_STORAGE, key); } catch {}
     status.style.color = '#4338ca';
     status.textContent = '연결 테스트 중...';
     try {
       const { model } = await testGeminiApiKey(key);
       status.style.color = '#047857';
-      status.textContent = `✓ 연결 성공 (${model})`;
+      status.textContent = `✓ 연결 성공 (${model}${key.startsWith('AQ.') ? ' · Vertex' : ''})`;
     } catch (err) {
       status.style.color = '#b91c1c';
-      status.textContent = `✗ 실패: ${String(err.message || err).slice(0, 48)}`;
+      status.textContent = `✗ 실패: ${String(err.message || err).slice(0, 56)}`;
     }
   });
 
