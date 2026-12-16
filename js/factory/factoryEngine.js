@@ -214,10 +214,13 @@ export function normalizeFactoryConfig(raw = {}) {
     dsoDays: clamp(Math.round(Number(raw.dsoDays ?? base.dsoDays) || 0), 0, 120),
     dpoDays: clamp(Math.round(Number(raw.dpoDays ?? base.dpoDays) || 0), 0, 120),
     newLineMode: Boolean(raw.newLineMode ?? base.newLineMode),
-    // 3층 화장품 OEM 공장 설비 구성 (2F 충진 3라인 / 3F 비전 AOI / CIP 고속세척)
+    // 단층 화장품 OEM 공장 설비·하역 구성 (충진 3라인 / 비전 AOI / CIP 고속세척 / 하역 도크)
     assemblyLines: Number(raw.assemblyLines) === 3 ? 3 : 2,
     aoiUpgrade: Boolean(raw.aoiUpgrade ?? false),
     tpmActive: Boolean(raw.tpmActive ?? false),
+    dockBays: clamp(Math.round(Number(raw.dockBays ?? 2) || 2), 1, 6),
+    dockCapPerBay: Math.max(100, Math.round(Number(raw.dockCapPerBay ?? 350) || 350)),
+    demurragePerUnit: Math.max(0, Math.round(Number(raw.demurragePerUnit ?? 800) || 0)),
     extraMonthlyOpex: Math.max(0, Number(raw.extraMonthlyOpex || 0))
   };
 }
@@ -242,11 +245,15 @@ export function computeStaticFactoryMetrics(rawConfig) {
   const monthlyBepUnits = unitContribution > 0 ? Math.ceil(totalMonthlyFixedAndLabor / unitContribution) : Infinity;
   const dailyBepUnits = Number.isFinite(monthlyBepUnits) ? Math.ceil(monthlyBepUnits / WORKING_DAYS_PER_MONTH) : Infinity;
   const capacityUtilPct = Math.min(999, Math.round((cfg.dailyOrder / dailyGoodCap) * 1000) / 10);
+  const dailyDockCap = Math.round(cfg.dockBays * cfg.dockCapPerBay * (cfg.shiftHours / 8));
+  const dockUtilPct = dailyDockCap > 0 ? Math.min(999, Math.round((cfg.dailyOrder / dailyDockCap) * 1000) / 10) : 999;
   const cccDays = Math.max(-30, cfg.dsoDays - cfg.dpoDays);
 
   return {
     dailyGoodCap,
     monthlyGoodCap: dailyGoodCap * WORKING_DAYS_PER_MONTH,
+    dailyDockCap,
+    dockUtilPct,
     dailyLabor,
     monthlyLabor,
     effectiveMaterialPerGood: Math.round(effectiveMaterialPerGood),
@@ -274,6 +281,7 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
   const baseOrder = Math.max(0, Math.round(cfg.dailyOrder * (c.demandMult ?? 1.0)));
 
   const dailyGoodCap = Math.max(0, Math.floor(cfg.hourlyRate * cfg.shiftHours * effOee * (1 - effDefect)));
+  const dailyDockCap = Math.max(1, Math.round(cfg.dockBays * cfg.dockCapPerBay * (cfg.shiftHours / 8)));
   const dailyLabor = getDailyLaborCost(cfg);
   const dailyFixedCalendar = (cfg.monthlyFixedCost + cfg.extraMonthlyOpex) / 30;
 
@@ -313,6 +321,7 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
   let totalLaborCost = 0;
   let totalFixedCost = 0;
   let totalLatePenalty = 0;
+  let totalDockDemurrage = 0;
   let totalOperatingProfit = 0;
   let totalDemand = 0;
   let totalShipped = 0;
@@ -330,6 +339,7 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     let dayMaterial = 0;
     let dayLabor = 0;
     let dayPenalty = 0;
+    let dayDockDemurrage = 0;
     let dayShipped = 0;
     let dayDemand = 0;
 
@@ -341,6 +351,10 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
       const unmet = Math.max(0, need - dayShipped);
       dayPenalty = unmet * cfg.latePenaltyPerUnit;
       backlog = Math.min(unmet, dayDemand * 2);
+
+      // 하역 도크 처리 용량 초과 시 상하차 체선료 / 긴급 용차비 발생
+      const dockOverflow = Math.max(0, dayShipped - dailyDockCap);
+      dayDockDemurrage = dockOverflow * cfg.demurragePerUnit;
 
       const grossToday = effDefect < 0.95 ? Math.round(dayShipped / (1 - effDefect)) : dayShipped;
       const scrapToday = Math.max(0, grossToday - dayShipped);
@@ -360,10 +374,10 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     }
 
     const dayFixed = dailyFixedCalendar;
-    const dayProfit = dayRevenue - dayMaterial - dayLabor - dayFixed - dayPenalty;
+    const dayProfit = dayRevenue - dayMaterial - dayLabor - dayFixed - dayPenalty - dayDockDemurrage;
 
     const cashIn = arQueue[day] || 0;
-    const cashOut = (apQueue[day] || 0) + dayLabor + dayFixed + dayPenalty;
+    const cashOut = (apQueue[day] || 0) + dayLabor + dayFixed + dayPenalty + dayDockDemurrage;
     cash += cashIn - cashOut;
 
     if (cash < minCash) minCash = cash;
@@ -376,6 +390,7 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     totalLaborCost += dayLabor;
     totalFixedCost += dayFixed;
     totalLatePenalty += dayPenalty;
+    totalDockDemurrage += dayDockDemurrage;
     totalOperatingProfit += dayProfit;
 
     series.push({
@@ -408,6 +423,7 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     totalLaborCost: Math.round(totalLaborCost),
     totalFixedCost: Math.round(totalFixedCost),
     totalLatePenalty: Math.round(totalLatePenalty),
+    totalDockDemurrage: Math.round(totalDockDemurrage),
     totalOperatingProfit: Math.round(totalOperatingProfit),
     monthlyRevenue: Math.round(totalRevenue / months),
     monthlyOperatingProfit: Math.round(totalOperatingProfit / months),
@@ -415,6 +431,8 @@ export function simulateFactory(rawConfig, crisis = null, horizonDays = 90) {
     fillRatePct,
     totalScrap,
     dailyGoodCap,
+    dailyDockCap,
+    dockUtilPct: dailyDockCap > 0 ? Math.min(999, Math.round((baseOrder / dailyDockCap) * 1000) / 10) : 999,
     effDso,
     effDpo,
     effOeePct: Math.round(effOee * 100),
@@ -475,13 +493,14 @@ export function buildFactoryDefenses(rawConfig) {
     },
     {
       key: 'line3',
-      label: '+2F충진3라인증설',
+      label: '+충진3라인·도크증설',
       patch: {
         hourlyRate: Math.round(cfg.hourlyRate * 1.25),
         oeePct: Math.min(95, cfg.oeePct + 4),
         defectPct: Math.max(0.4, Number((cfg.defectPct - 0.8).toFixed(1))),
         assemblyLines: 3,
         aoiUpgrade: true,
+        dockBays: Math.min(6, cfg.dockBays + 1),
         extraMonthlyOpex: 3500000
       }
     }
@@ -775,13 +794,13 @@ export function buildAdversarialLoop(rawConfig, stressResult) {
 
   const spatialChanges = [];
   if (bestCfg.assemblyLines === 3 && cfg.assemblyLines !== 3) {
-    spatialChanges.push('2층 충진·포장 2→3라인 증설(+25% 능력)');
+    spatialChanges.push('충진·캡핑 2→3라인 및 하역 도크 증설(+25% 능력)');
   }
   if (bestCfg.aoiUpgrade && !cfg.aoiUpgrade) {
-    spatialChanges.push('3층 비전·이물 AOI 광학검사 자동화');
+    spatialChanges.push('비전·이물 AOI 광학검사 자동화');
   }
   if (bestCfg.tpmActive && !cfg.tpmActive) {
-    spatialChanges.push('1~2층 CIP 고속세척·예방보전(OEE +8%p)');
+    spatialChanges.push('배합·충진 CIP 고속세척·예방보전(OEE +8%p)');
   }
   if (bestCfg.shiftHours !== cfg.shiftHours) {
     spatialChanges.push(`공장 교대제 ${cfg.shiftHours}h → ${bestCfg.shiftHours}h 전환`);

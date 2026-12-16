@@ -116,3 +116,11 @@ test('formatKrwMan formats won, man-won, and eok-won cleanly', () => {
   assert.equal(formatKrwMan(-34000000), '-3,400만원');
   assert.equal(formatKrwMan(8500), '8,500원');
 });
+
+test('dock bay overflow charges demurrage and expanding dockBays removes it', () => {
+  const tightDock = simulateFactory({ ...FACTORY_PRESETS.skincare_serum, dockBays: 1, demurragePerUnit: 800 }, FACTORY_CRISES[0], 90);
+  const wideDock = simulateFactory({ ...FACTORY_PRESETS.skincare_serum, dockBays: 3, demurragePerUnit: 800 }, FACTORY_CRISES[0], 90);
+  assert.ok(tightDock.totalDockDemurrage > 0, '1개 도크 초과 시 체선료 발생');
+  assert.equal(wideDock.totalDockDemurrage, 0, '3개 도크 증설 시 체선료 0원');
+  assert.ok(wideDock.dailyDockCap > tightDock.dailyDockCap);
+});

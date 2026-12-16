@@ -89,6 +89,8 @@ function syncInputsFromConfig() {
   $('inp-dso').value = currentConfig.dsoDays;
   $('inp-dpo').value = currentConfig.dpoDays;
   $('chk-newline').checked = Boolean(currentConfig.newLineMode);
+  if ($('inp-docks')) $('inp-docks').value = currentConfig.dockBays;
+  if ($('inp-demurrage')) $('inp-demurrage').value = currentConfig.demurragePerUnit;
   if ($('chk-line3')) $('chk-line3').checked = currentConfig.assemblyLines === 3;
   if ($('chk-aoi')) $('chk-aoi').checked = Boolean(currentConfig.aoiUpgrade);
 
@@ -114,6 +116,8 @@ function readConfigFromInputs() {
     dsoDays: Number($('inp-dso').value),
     dpoDays: Number($('inp-dpo').value),
     newLineMode: $('chk-newline').checked,
+    dockBays: Number($('inp-docks')?.value || 2),
+    demurragePerUnit: Number($('inp-demurrage')?.value ?? 800),
     assemblyLines: $('chk-line3')?.checked ? 3 : 2,
     aoiUpgrade: Boolean($('chk-aoi')?.checked)
   });
@@ -282,6 +286,8 @@ function updatePlaybackFrame(day) {
       defectPct: effDefect,
       fillRatePct: lastSimResult.fillRatePct,
       capacityUtilPct: effUtil,
+      dockBays: currentConfig.dockBays,
+      dockUtilPct: lastSimResult.dockUtilPct,
       assemblyLines: currentConfig.assemblyLines,
       aoiUpgrade: currentConfig.aoiUpgrade,
       tpmActive: currentConfig.tpmActive,
@@ -302,15 +308,15 @@ function updatePlaybackFrame(day) {
     $('lbl-day-readout').style.color = pt.cash <= 0 ? '#dc2626' : isOutageToday ? '#b45309' : '#0f172a';
   }
   if ($('twin-hud-status')) {
-    const lineTxt = currentConfig.assemblyLines === 3 ? '2F 3라인(증설)' : '2F 2라인';
-    const aoiTxt = currentConfig.aoiUpgrade ? ' · 3F AOI+' : '';
-    $('twin-hud-status').textContent = `${previewCrisis.shortName} · Day ${currentDay}(${dayTypeLabel}) · ${currentConfig.shiftHours}h · OEE ${effOee}% · ${lineTxt}${aoiTxt}`;
+    const lineTxt = currentConfig.assemblyLines === 3 ? '충진 3라인(증설)' : '충진 2라인';
+    const aoiTxt = currentConfig.aoiUpgrade ? ' · AOI+' : '';
+    $('twin-hud-status').textContent = `${previewCrisis.shortName} · Day ${currentDay}(${dayTypeLabel}) · ${currentConfig.shiftHours}h · OEE ${effOee}% · ${lineTxt}${aoiTxt} · 도크 ${currentConfig.dockBays}베이`;
   }
   if ($('twin-hud-dot')) {
-    $('twin-hud-dot').className = `twin-hud-dot ${isOutageToday || pt.cash <= 0 || effOee < 60 ? 'danger' : (effUtil > 95 || isCashAlertToday ? 'warn' : '')}`;
+    $('twin-hud-dot').className = `twin-hud-dot ${isOutageToday || pt.cash <= 0 || effOee < 60 ? 'danger' : (effUtil > 95 || lastSimResult.dockUtilPct > 100 || isCashAlertToday ? 'warn' : '')}`;
   }
   if ($('twin-hud-cap')) {
-    $('twin-hud-cap').textContent = `일 능력 ${lastSimResult.dailyGoodCap} EA / 수주 ${effOrder} EA (충족 ${lastSimResult.fillRatePct}%)`;
+    $('twin-hud-cap').textContent = `생산 ${lastSimResult.dailyGoodCap} EA · 하역 ${lastSimResult.dailyDockCap} EA / 수주 ${effOrder} EA`;
   }
 
   renderCashflowSvg(lastSimResult.series, currentDay);
@@ -359,9 +365,9 @@ function renderLivePnlAndShifts() {
       <div class="kpi-note">일 최소 ${Number.isFinite(stat.dailyBepUnits) ? stat.dailyBepUnits.toLocaleString('ko-KR') : '-'} EA (현재 수주 ${currentConfig.dailyOrder} EA/일)</div>
     </div>
     <div class="kpi-box ${capCls}">
-      <div class="kpi-label">일 양품 충진능력 / 충족률</div>
+      <div class="kpi-label">일 양품 충진 / 하역 도크</div>
       <div class="kpi-val tabular">${sim.dailyGoodCap.toLocaleString('ko-KR')} EA · ${sim.fillRatePct}%</div>
-      <div class="kpi-note">설비 부하율 ${stat.capacityUtilPct}% · 90일 납기지연비 ${formatKrwMan(sim.totalLatePenalty)}</div>
+      <div class="kpi-note">하역능력 ${sim.dailyDockCap.toLocaleString('ko-KR')} EA(${sim.dockUtilPct}%) · 90일 체선료 ${formatKrwMan(sim.totalDockDemurrage)}</div>
     </div>
     <div class="kpi-box">
       <div class="kpi-label">현금전환주기 (DSO - DPO)</div>
@@ -737,7 +743,8 @@ function initEvents() {
   const inputIds = [
     'inp-price', 'inp-material', 'inp-order', 'inp-fixed',
     'inp-hourly', 'inp-oee', 'inp-defect', 'inp-labor',
-    'inp-penalty', 'inp-cash', 'inp-dso', 'inp-dpo', 'chk-newline',
+    'inp-penalty', 'inp-docks', 'inp-demurrage',
+    'inp-cash', 'inp-dso', 'inp-dpo', 'chk-newline',
     'chk-line3', 'chk-aoi'
   ];
   let debounceTimer = null;

@@ -14,7 +14,7 @@
       <div class="fac-brand-badge">🧴</div>
       <div>
         <h1 class="fac-brand-title">화장품·생활용품 OEM/ODM 스마트 공장 시뮬레이터</h1>
-        <p class="fac-brand-sub">실제 공장 데이터 입력 → 3층 3D 가동 시뮬레이션 → 270개 현장 경우의 수 · 흑자도산 임계점 전수 검증</p>
+        <p class="fac-brand-sub">실제 공장 데이터 입력 → 대형 단층 3D 공장·하역장 시뮬레이션 → 270개 현장 경우의 수 전수 검증</p>
       </div>
     </div>
     <div class="fac-header-actions">
@@ -89,13 +89,23 @@
           <label for="inp-penalty">납기지연 패널티 · 긴급 외주비 <span class="unit">(원/EA)</span></label>
           <input id="inp-penalty" type="number" min="0" step="200" class="tabular" />
         </div>
+        <div class="field-grid-2">
+          <div class="field">
+            <label for="inp-docks">입출고 하역 도크 <span class="unit">(베이)</span></label>
+            <input id="inp-docks" type="number" min="1" max="6" step="1" class="tabular" />
+          </div>
+          <div class="field">
+            <label for="inp-demurrage">하역 체선·용차비 <span class="unit">(원/EA)</span></label>
+            <input id="inp-demurrage" type="number" min="0" step="100" class="tabular" />
+          </div>
+        </div>
         <label class="checkbox-row">
           <input id="chk-line3" type="checkbox" />
-          <span>2층 충진·캡핑 3라인 증설 (+25% 능력 · 3D 즉시 반영)</span>
+          <span>충진·캡핑 3라인 증설 (+25% 능력 · 3D 즉시 반영)</span>
         </label>
         <label class="checkbox-row">
           <input id="chk-aoi" type="checkbox" />
-          <span>3층 비전·이물 AOI 검사 자동화 (불량 감소 · 3D 반영)</span>
+          <span>비전·이물 AOI 검사 자동화 (불량 감소 · 3D 반영)</span>
         </label>
       </div>
 
@@ -128,14 +138,15 @@
       <section class="card twin-card">
         <div class="twin-toolbar">
           <div>
-            <h2 class="card-title">🏭 실시간 3층 화장품 OEM/ODM 공장 3D 디지털 트윈</h2>
-            <p class="card-sub">1F 원료·진공유화 배합탱크 → 2F ISO 22716 충진·캡핑·라벨링 → 3F 비전 AOI·로봇포장·관제실이 실제 수치와 실시간 연동됩니다.</p>
+            <h2 class="card-title">🏭 실시간 단층 대형 화장품 OEM/ODM 공장 &amp; 입출고 하역장 3D</h2>
+            <p class="card-sub">좌→우 직선 공정: 입고 하역장(트럭·지게차) → 원료·유화배합 → ISO 22716 충진·캡핑 → AOI검사·로봇포장 → 출하 하역장</p>
           </div>
           <div class="twin-btn-group">
-            <button type="button" class="btn btn-sm active" data-cam="all">전체 3층</button>
-            <button type="button" class="btn btn-sm" data-cam="1f">1F 원료·배합</button>
-            <button type="button" class="btn btn-sm" data-cam="2f">2F 충진·캡핑</button>
-            <button type="button" class="btn btn-sm" data-cam="3f">3F AOI·포장</button>
+            <button type="button" class="btn btn-sm active" data-cam="all">전체 공장</button>
+            <button type="button" class="btn btn-sm" data-cam="inbound">입고 하역·창고</button>
+            <button type="button" class="btn btn-sm" data-cam="mixing">유화·배합</button>
+            <button type="button" class="btn btn-sm" data-cam="filling">충진·캡핑</button>
+            <button type="button" class="btn btn-sm" data-cam="qc_outbound">AOI·출하 하역</button>
             <button id="btn-cutaway" type="button" class="btn btn-sm active">외벽 절개 ON</button>
           </div>
         </div>
