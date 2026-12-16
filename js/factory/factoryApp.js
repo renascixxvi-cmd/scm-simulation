@@ -21,7 +21,14 @@ import {
 import { Factory3DTwin } from './factory3d.js';
 
 let currentConfig = normalizeFactoryConfig(FACTORY_PRESETS.skincare_serum);
-let activePreviewCrisisId = 'baseline';
+let customWhatIf = {
+  demandPct: 0,
+  materialPct: 0,
+  oeeDeltaPct: 0,
+  defectDeltaPct: 0,
+  dsoDeltaDays: 0,
+  outageDays: 0
+};
 let activeCrises = [...FACTORY_CRISES];
 let selectedMatrixKey = 'current_baseline::baseline';
 let caseFilterMode = 'all';
@@ -66,10 +73,9 @@ function renderPresets() {
       if (!FACTORY_PRESETS[id]) return;
       currentConfig = normalizeFactoryConfig({ ...FACTORY_PRESETS[id], extraMonthlyOpex: 0, assemblyLines: 2, aoiUpgrade: false, tpmActive: false });
       activeCrises = [...FACTORY_CRISES];
-      activePreviewCrisisId = 'baseline';
+      resetCustomWhatIf(false);
       selectedMatrixKey = 'current_baseline::baseline';
       syncInputsFromConfig();
-      syncCrisisButtons();
       refreshEverything();
     });
   });
@@ -123,10 +129,78 @@ function readConfigFromInputs() {
   });
 }
 
-function syncCrisisButtons() {
-  document.querySelectorAll('[data-preview-crisis]').forEach((b) => {
-    b.classList.toggle('active-crisis', b.dataset.previewCrisis === activePreviewCrisisId);
-  });
+function isCustomWhatIfActive() {
+  return (
+    customWhatIf.demandPct !== 0 ||
+    customWhatIf.materialPct !== 0 ||
+    customWhatIf.oeeDeltaPct !== 0 ||
+    customWhatIf.defectDeltaPct !== 0 ||
+    customWhatIf.dsoDeltaDays !== 0 ||
+    customWhatIf.outageDays !== 0
+  );
+}
+
+function buildActiveScenario() {
+  if (!isCustomWhatIfActive()) return FACTORY_CRISES[0];
+  const parts = [];
+  if (customWhatIf.demandPct !== 0) parts.push(`수주 ${customWhatIf.demandPct > 0 ? '+' : ''}${customWhatIf.demandPct}%`);
+  if (customWhatIf.materialPct !== 0) parts.push(`원가 ${customWhatIf.materialPct > 0 ? '+' : ''}${customWhatIf.materialPct}%`);
+  if (customWhatIf.oeeDeltaPct !== 0) parts.push(`OEE ${customWhatIf.oeeDeltaPct > 0 ? '+' : ''}${customWhatIf.oeeDeltaPct}%p`);
+  if (customWhatIf.defectDeltaPct !== 0) parts.push(`불량 +${customWhatIf.defectDeltaPct}%p`);
+  if (customWhatIf.dsoDeltaDays !== 0) parts.push(`DSO ${customWhatIf.dsoDeltaDays > 0 ? '+' : ''}${customWhatIf.dsoDeltaDays}일`);
+  if (customWhatIf.outageDays !== 0) parts.push(`중단 ${customWhatIf.outageDays}일`);
+
+  return {
+    id: 'custom_whatif',
+    name: `[직접 설정] ${parts.join(' · ')}`,
+    shortName: '내 직접 설정',
+    category: '직접설정',
+    demandMult: Math.max(0.2, 1 + customWhatIf.demandPct / 100),
+    materialMult: Math.max(0.5, 1 + customWhatIf.materialPct / 100),
+    oeeDeltaPct: customWhatIf.oeeDeltaPct,
+    defectDeltaPct: customWhatIf.defectDeltaPct,
+    dsoDeltaDays: customWhatIf.dsoDeltaDays,
+    outageDays: customWhatIf.outageDays
+  };
+}
+
+function syncWhatIfSlidersFromState() {
+  const setSlider = (id, valId, val, fmt, isBad) => {
+    if ($(id)) $(id).value = val;
+    const el = $(valId);
+    if (el) {
+      el.textContent = fmt;
+      el.className = `whatif-val tabular ${val === 0 ? '' : isBad ? 'neg' : 'pos'}`;
+    }
+  };
+  setSlider('wi-demand', 'val-wi-demand', customWhatIf.demandPct, `${customWhatIf.demandPct > 0 ? '+' : ''}${customWhatIf.demandPct}%`, customWhatIf.demandPct < 0);
+  setSlider('wi-material', 'val-wi-material', customWhatIf.materialPct, `${customWhatIf.materialPct > 0 ? '+' : ''}${customWhatIf.materialPct}%`, customWhatIf.materialPct > 0);
+  setSlider('wi-oee', 'val-wi-oee', customWhatIf.oeeDeltaPct, `${customWhatIf.oeeDeltaPct > 0 ? '+' : ''}${customWhatIf.oeeDeltaPct}%p`, customWhatIf.oeeDeltaPct < 0);
+  setSlider('wi-defect', 'val-wi-defect', customWhatIf.defectDeltaPct, `+${customWhatIf.defectDeltaPct}%p`, customWhatIf.defectDeltaPct > 0);
+  setSlider('wi-dso', 'val-wi-dso', customWhatIf.dsoDeltaDays, `${customWhatIf.dsoDeltaDays > 0 ? '+' : ''}${customWhatIf.dsoDeltaDays}일`, customWhatIf.dsoDeltaDays > 0);
+  setSlider('wi-outage', 'val-wi-outage', customWhatIf.outageDays, `${customWhatIf.outageDays}일`, customWhatIf.outageDays > 0);
+
+  const pill = $('whatif-summary-pill');
+  if (pill) {
+    if (!isCustomWhatIfActive()) {
+      pill.className = 'pill pill-ok';
+      pill.textContent = '정상 기준 (변동 없음)';
+    } else {
+      const sc = buildActiveScenario();
+      pill.className = 'pill pill-warn';
+      pill.textContent = sc.name;
+    }
+  }
+}
+
+function resetCustomWhatIf(shouldRefresh = true) {
+  customWhatIf = { demandPct: 0, materialPct: 0, oeeDeltaPct: 0, defectDeltaPct: 0, dsoDeltaDays: 0, outageDays: 0 };
+  syncWhatIfSlidersFromState();
+  if (shouldRefresh) {
+    currentDay = 1;
+    selectedMatrixKey = 'current_baseline::baseline';
+    refreshEverything();
+  }
 }
 
 function renderCashflowSvg(series, activeDay = null) {
@@ -270,7 +344,7 @@ function updatePlaybackFrame(day) {
   if (!lastSimResult || !lastSimResult.series.length) return;
 
   const pt = lastSimResult.series[currentDay - 1] || lastSimResult.series[0];
-  const previewCrisis = activeCrises.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
+  const previewCrisis = buildActiveScenario();
   const effOee = lastSimResult.effOeePct;
   const effDefect = lastSimResult.effDefectPct;
   const effOrder = Math.round(currentConfig.dailyOrder * (previewCrisis.demandMult ?? 1));
@@ -323,7 +397,7 @@ function updatePlaybackFrame(day) {
 }
 
 function renderLivePnlAndShifts() {
-  const previewCrisis = activeCrises.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
+  const previewCrisis = buildActiveScenario();
   const stat = computeStaticFactoryMetrics(currentConfig);
   const sim = simulateFactory(currentConfig, previewCrisis, 90);
   const shifts = compareShifts(currentConfig, 90);
@@ -411,11 +485,19 @@ function applyExactCaseTo3D(defensePatch, crisisId, key) {
     currentConfig = normalizeFactoryConfig({ ...currentConfig, ...defensePatch });
     syncInputsFromConfig();
   }
-  activePreviewCrisisId = crisisId || 'baseline';
+  const cObj = (crisisId === 'custom_whatif')
+    ? buildActiveScenario()
+    : (activeCrises.find((c) => c.id === crisisId) || FACTORY_CRISES[0]);
+  customWhatIf = {
+    demandPct: Math.round(((cObj.demandMult ?? 1) - 1) * 100),
+    materialPct: Math.round(((cObj.materialMult ?? 1) - 1) * 100),
+    oeeDeltaPct: Math.round(cObj.oeeDeltaPct || 0),
+    defectDeltaPct: Number((cObj.defectDeltaPct || 0).toFixed(1)),
+    dsoDeltaDays: Math.round(cObj.dsoDeltaDays || 0),
+    outageDays: Math.round(cObj.outageDays || 0)
+  };
+  syncWhatIfSlidersFromState();
   selectedMatrixKey = key || '';
-  syncCrisisButtons();
-  // Jump to Day 22 if it's an outage crisis so the user immediately sees the outage in 3D, otherwise Day 1
-  const cObj = activeCrises.find((c) => c.id === activePreviewCrisisId);
   currentDay = cObj && cObj.outageDays > 0 ? 22 : 1;
   renderLivePnlAndShifts();
   if (lastStressResult) renderCasesMatrix(lastStressResult);
@@ -665,14 +747,18 @@ function renderThresholdsAndChecklist(stressRes, stat) {
 
 function refreshEverything(customDesign = null) {
   renderLivePnlAndShifts();
+  const baseCrises = customDesign?.crises || activeCrises;
+  const crisesWithCustom = isCustomWhatIfActive()
+    ? [buildActiveScenario(), ...baseCrises.filter((c) => c.id !== 'custom_whatif')]
+    : baseCrises;
   const design = customDesign || {
     source: 'local',
     config: currentConfig,
-    crises: activeCrises,
+    crises: crisesWithCustom,
     aiCrisesNames: [],
-    architectNote: '현재 좌측에 입력된 화장품 OEM 실제 데이터를 기준으로 10종 현장 위기 × 27종 운영·설비 조합(전체 경우의 수)을 실시간 계산했습니다.'
+    architectNote: '현재 좌측에 입력된 화장품 OEM 실제 데이터와 상단 직접 조절 변수를 기준으로 모든 경우의 수를 실시간 계산했습니다.'
   };
-  const stressRes = runFactoryStressTest(currentConfig, { crises: design.crises, horizonDays: 90 });
+  const stressRes = runFactoryStressTest(currentConfig, { crises: crisesWithCustom, horizonDays: 90 });
   renderStressResults(stressRes, design);
 }
 
@@ -796,18 +882,35 @@ function initEvents() {
     $('sld-day').addEventListener('input', (e) => updatePlaybackFrame(Number(e.target.value)));
   }
 
-  // Live 3D Crisis Preview buttons
-  document.querySelectorAll('[data-preview-crisis]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activePreviewCrisisId = btn.dataset.previewCrisis || 'baseline';
-      selectedMatrixKey = `current_baseline::${activePreviewCrisisId}`;
-      syncCrisisButtons();
-      const cObj = activeCrises.find((c) => c.id === activePreviewCrisisId);
-      currentDay = cObj && cObj.outageDays > 0 ? 22 : 1;
+  // Custom What-If Scenario Sliders
+  const whatIfMap = [
+    ['wi-demand', 'demandPct'],
+    ['wi-material', 'materialPct'],
+    ['wi-oee', 'oeeDeltaPct'],
+    ['wi-defect', 'defectDeltaPct'],
+    ['wi-dso', 'dsoDeltaDays'],
+    ['wi-outage', 'outageDays']
+  ];
+  let whatIfTimer = null;
+  whatIfMap.forEach(([elId, key]) => {
+    const el = $(elId);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      customWhatIf[key] = Number(el.value);
+      syncWhatIfSlidersFromState();
+      if (key === 'outageDays' && customWhatIf.outageDays > 0 && currentDay < 22) {
+        currentDay = 22;
+      }
+      selectedMatrixKey = isCustomWhatIfActive() ? 'current_baseline::custom_whatif' : 'current_baseline::baseline';
       renderLivePnlAndShifts();
-      if (lastStressResult) renderCasesMatrix(lastStressResult);
+      clearTimeout(whatIfTimer);
+      whatIfTimer = setTimeout(() => refreshEverything(), 140);
     });
   });
+
+  if ($('btn-reset-whatif')) {
+    $('btn-reset-whatif').addEventListener('click', () => resetCustomWhatIf(true));
+  }
 
   // Cases filter & sort
   document.querySelectorAll('[data-case-filter]').forEach((btn) => {
@@ -903,5 +1006,6 @@ if (host3d && window.THREE) {
   factoryTwin = new Factory3DTwin(host3d);
 }
 syncInputsFromConfig();
+syncWhatIfSlidersFromState();
 initEvents();
 refreshEverything();
