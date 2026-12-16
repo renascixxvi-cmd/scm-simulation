@@ -2,14 +2,15 @@
  * Application Bootstrapper — Unmanned Cafe 3-Store 3D Digital Twin & AI Autonomous Store OS
  */
 
-import { StateStore, formatSimTime } from './core/stateStore.js?v=20261216-7';
-import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-7';
-import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-7';
-import { TopBarUI } from './ui/topBar.js?v=20261216-7';
-import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-7';
-import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-7';
-import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-7';
-import { SimulationViewUI } from './ui/simulationView.js?v=20261216-7';
+import { StateStore, formatSimTime } from './core/stateStore.js?v=20261216-8';
+import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-8';
+import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-8';
+import { TopBarUI } from './ui/topBar.js?v=20261216-8';
+import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-8';
+import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-8';
+import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-8';
+import { SimulationViewUI } from './ui/simulationView.js?v=20261216-8';
+import { AlertCenterUI } from './ui/alertCenter.js?v=20261216-8';
 
 function initApp() {
   const stateStore = new StateStore();
@@ -33,6 +34,9 @@ function initApp() {
     topBar.switchView(targetViewId);
   });
   const simulationView = new SimulationViewUI(stateStore, broker, (targetViewId) => {
+    topBar.switchView(targetViewId);
+  });
+  const alertCenter = new AlertCenterUI(stateStore, broker, broker.aiOpsEngine, (targetViewId) => {
     topBar.switchView(targetViewId);
   });
 
@@ -130,6 +134,7 @@ function initApp() {
     topBar.render();
     timelineDvr.render();
     inspector.render(channel !== 'tick');
+    alertCenter.render(channel !== 'tick');
     syncCenterView(channel !== 'tick');
     if (stateStore.ui.activeView === 'dashboard') {
       dashboardView.render(channel !== 'tick');
@@ -140,6 +145,7 @@ function initApp() {
   topBar.render();
   timelineDvr.render();
   inspector.render(true);
+  alertCenter.render(true);
   syncCenterView(true);
 }
 

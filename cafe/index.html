@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Store OS — 무인 카페 3개 지점 통합 3D 디지털 트윈 및 AI 자율 관제</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261216-7" />
+  <link rel="stylesheet" href="./css/style.css?v=20261216-8" />
 </head>
 <body>
   <div class="app-shell">
@@ -36,10 +36,10 @@
           <span class="kpi-label">총 재실 인원</span>
           <span id="kpi-occupancy" class="kpi-value">0명</span>
         </div>
-        <div class="kpi-item">
-          <span class="kpi-label">긴급 알림</span>
+        <button id="btn-alert-center" class="kpi-item kpi-alert-btn" type="button" title="실시간 알림 및 사전 예고 센터 열기">
+          <span class="kpi-label">긴급 알림 · 예고</span>
           <span id="kpi-alerts" class="kpi-value">0건</span>
-        </div>
+        </button>
       </div>
 
       <div class="sim-controls">
@@ -73,6 +73,12 @@
 
       <div id="viewport-canvas-wrap"></div>
       <div id="viewport-hover-tooltip" class="viewport-tooltip is-hidden"></div>
+
+      <!-- ACTIONABLE FLOATING ALERT TOAST STACK -->
+      <div id="alert-toast-stack" class="alert-toast-stack" aria-live="polite"></div>
+
+      <!-- PROACTIVE ALERT & RISK FORECAST POPOVER -->
+      <div id="alert-center-popover" class="alert-center-popover is-hidden" aria-label="실시간 알림 및 사전 예고 센터"></div>
 
       <!-- CCTV CEILING CAMERA HUD OVERLAY -->
       <div id="cctv-hud-overlay" class="cctv-overlay is-hidden" aria-label="실시간 CCTV 화면">
@@ -181,6 +187,6 @@
   </div>
 
   <script src="./vendor/three.r128.min.js"></script>
-  <script type="module" src="./js/main.js?v=20261216-7"></script>
+  <script type="module" src="./js/main.js?v=20261216-8"></script>
 </body>
 </html>
