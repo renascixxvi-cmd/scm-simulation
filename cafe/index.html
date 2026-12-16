@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Store OS — 무인 카페 3개 지점 통합 3D 디지털 트윈 및 AI 자율 관제</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP BAR -->
+    <header class="top-bar">
+      <div class="brand-group">
+        <span class="brand-title">Store OS</span>
+        <span class="brand-sub">무인 카페 3지점 통합 3D 관제</span>
+        <nav class="view-tabs" aria-label="지점 뷰 전환">
+          <button class="view-tab is-active" data-view-tab="overview">전체 오버뷰</button>
+          <button class="view-tab" data-view-tab="store-1">1호점 강남</button>
+          <button class="view-tab" data-view-tab="store-2">2호점 신촌</button>
+          <button class="view-tab" data-view-tab="store-3">3호점 래미안</button>
+        </nav>
+      </div>
+
+      <div class="kpi-strip">
+        <div class="kpi-item">
+          <span class="kpi-label">통합 실시간 매출</span>
+          <span id="kpi-revenue" class="kpi-value">0원</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">추정 영업이익</span>
+          <span id="kpi-profit" class="kpi-value">0원</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">총 재실 인원</span>
+          <span id="kpi-occupancy" class="kpi-value">0명</span>
+        </div>
+        <div class="kpi-item">
+          <span class="kpi-label">긴급 알림</span>
+          <span id="kpi-alerts" class="kpi-value">0건</span>
+        </div>
+      </div>
+
+      <div class="sim-controls">
+        <span id="sim-clock" class="clock-pill">11:30</span>
+        <button id="btn-play-pause" class="btn btn-xs">일시정지</button>
+        <button class="btn btn-xs is-active" data-speed="1">1x</button>
+        <button class="btn btn-xs" data-speed="5">5x</button>
+        <button class="btn btn-xs" data-speed="20">20x</button>
+
+        <div class="incident-group">
+          <select id="select-incident" class="select-sm" aria-label="돌발 상황 시나리오">
+            <option value="">돌발 상황 주입...</option>
+            <option value="heatwave_peak">폭염 + 피크타임 급증</option>
+            <option value="cup_jam">1호점 머신 컵 걸림(E-402)</option>
+            <option value="ice_outage">1호점 제빙기 가동 중단</option>
+            <option value="crowd_co2_trash">2호점 CO2·쓰레기통 임계</option>
+            <option value="night_loiter">3호점 비구매 장기 체류</option>
+          </select>
+          <button id="btn-inject-incident" class="btn btn-xs btn-danger">주입</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- CENTER 3D DIGITAL TWIN VIEWPORT -->
+    <main class="viewport-area">
+      <div class="viewport-toolbar">
+        <div class="tool-group" aria-label="시각화 레이어">
+          <button class="tool-btn is-active" data-layer="default">기본 운영</button>
+          <button class="tool-btn" data-layer="thermal">온도·공기질</button>
+          <button class="tool-btn" data-layer="equipment">설비·재고</button>
+          <button class="tool-btn" data-layer="motion">동선 밀도</button>
+        </div>
+        <div class="tool-group" aria-label="카메라 프리셋">
+          <button class="tool-btn" data-cam-preset="iso">아이소메트릭</button>
+          <button class="tool-btn" data-cam-preset="top">탑다운</button>
+        </div>
+      </div>
+
+      <div id="viewport-layer-hint" class="viewport-hint">
+        기본 운영 뷰 · 설비 또는 고객 아바타를 클릭해 원격 제어
+      </div>
+
+      <div id="viewport-canvas-wrap"></div>
+      <div id="viewport-hover-tooltip" class="viewport-tooltip is-hidden"></div>
+
+      <div class="viewport-legend">
+        <span><i class="legend-dot dot-green"></i>구매 착석</span>
+        <span><i class="legend-dot dot-blue"></i>주문·대기</span>
+        <span><i class="legend-dot dot-red"></i>비구매 장기체류</span>
+        <span class="muted-xs">드래그: 회전 · 우클릭: 이동 · 휠: 줌</span>
+      </div>
+    </main>
+
+    <!-- RIGHT INSPECTOR PANEL -->
+    <aside id="inspector-panel" class="inspector-panel">
+      <div class="inspector-tabs">
+        <button class="inspector-tab is-active" data-inspector-tab="finance">돈 흐름</button>
+        <button class="inspector-tab" data-inspector-tab="control">재고·설비 제어</button>
+        <button class="inspector-tab" data-inspector-tab="ai">AI 관제실</button>
+      </div>
+
+      <!-- Direct 3D Click Context Card -->
+      <div id="context-object-card" class="context-card is-hidden"></div>
+
+      <div class="inspector-scroll">
+        <!-- Tab 1: Finance -->
+        <div id="pane-finance">
+          <div id="tab-body-finance"></div>
+        </div>
+
+        <!-- Tab 2: Equipment & Control -->
+        <div id="pane-control" class="is-hidden">
+          <div id="tab-body-control"></div>
+        </div>
+
+        <!-- Tab 3: AI Autonomous Ops Room -->
+        <div id="pane-ai" class="is-hidden">
+          <div id="tab-ai-dynamic"></div>
+
+          <section class="qa-box">
+            <div class="section-head">
+              <h3>Level 3 · 실시간 상태 기반 AI 질의응답</h3>
+            </div>
+            <div id="ai-qa-messages" class="qa-messages"></div>
+            <form id="ai-qa-form" class="qa-form">
+              <input id="ai-qa-input" class="input-sm" type="text" placeholder="예: 지금 어느 지점부터 방문해야 해?" />
+              <button type="submit" class="btn btn-xs btn-primary">질문</button>
+            </form>
+            <details class="llm-settings">
+              <summary>외부 LLM API 연동 설정 (미입력 시 내부 규칙 엔진 자동 동작)</summary>
+              <div class="llm-fields">
+                <select id="ai-llm-provider" class="select-sm">
+                  <option value="fallback">내부 규칙 엔진 (기본)</option>
+                  <option value="gemini">Gemini API</option>
+                  <option value="openai">OpenAI API</option>
+                </select>
+                <input id="ai-llm-key" class="input-sm" type="password" placeholder="API Key (브라우저 메모리만 사용)" />
+              </div>
+            </details>
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- BOTTOM TIMELINE & DVR BAR -->
+    <footer class="bottom-bar">
+      <div class="dvr-left">
+        <span id="dvr-mode-badge" class="badge badge-green">LIVE</span>
+        <strong id="dvr-time-label" style="font-variant-numeric: tabular-nums;">11:30</strong>
+        <button id="btn-dvr-live" class="btn btn-xs" disabled>실시간 복귀</button>
+      </div>
+
+      <div class="dvr-center">
+        <canvas id="dvr-sparkline" height="30"></canvas>
+        <input id="dvr-scrubber" type="range" min="0" max="10" value="10" aria-label="타임머신 리플레이 스크러버" />
+      </div>
+
+      <div id="dvr-events-strip" class="dvr-events"></div>
+    </footer>
+  </div>
+
+  <script src="./vendor/three.r128.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
