@@ -44,6 +44,27 @@ const SCENARIOS = [
     desc: '비구매 장기 체류로 좌석 회전율 저하 및 불필요한 공조 전력 낭비가 발생하는 상황',
     defaults: { trafficDeltaPct: -15, outsideTempC: 26, targetStore: 'store-3' },
   },
+  {
+    id: 'vending_jam',
+    title: '자판기 투출 걸림 (Drop Failure)',
+    tag: '1호점 자판기',
+    desc: '1호점 자판기 슬롯 상품 낙하 실패로 연쇄 걸림·클레임 및 이탈 방어력 저하가 우려되는 상황',
+    defaults: { trafficDeltaPct: 10, outsideTempC: 28, targetStore: 'store-1' },
+  },
+  {
+    id: 'vending_cooling',
+    title: '자판기 냉각 이상 (온도 상승)',
+    tag: '2호점 자판기',
+    desc: '2호점 자판기 내부 냉장 온도 상승(11.4°C)으로 냉장·신선 상품 변질 및 폐기 위험이 발생하는 상황',
+    defaults: { trafficDeltaPct: 5, outsideTempC: 32, targetStore: 'store-2' },
+  },
+  {
+    id: 'vending_expiry',
+    title: '자판기 신선 간식 소비기한 임박',
+    tag: '3호점 자판기',
+    desc: '3호점 자판기 신선 디저트 소비기한 임박(D-1)으로 마감 할인 미적용 시 전액 폐기 로스가 발생하는 상황',
+    defaults: { trafficDeltaPct: 0, outsideTempC: 26, targetStore: 'store-3' },
+  },
 ];
 
 const HORIZONS = [
@@ -184,6 +205,20 @@ export class SimulationViewUI {
         powerMultNoAi += 0.22;
         powerMultWithAi -= 0.18;
         riskNote = '비구매 체류 -> AI TTS 안내 및 공조 절전 전환';
+      } else if (scId === 'vending_jam' && st.id === 'store-1') {
+        stockoutLossNoAi = 0.22;
+        stockoutLossWithAi = 0.04; // AI Level 1 auto-locks jammed slot & auto-refunds
+        riskNote = '자판기 투출 걸림 -> AI 즉시 슬롯 잠금·결제취소로 클레임 차단';
+      } else if (scId === 'vending_cooling' && st.id === 'store-2') {
+        stockoutLossNoAi = 0.26;
+        stockoutLossWithAi = 0.08; // AI Level 2 selectively locks chilled slots, keeps ambient snacks open
+        powerMultNoAi += 0.18;
+        powerMultWithAi += 0.06;
+        riskNote = '자판기 냉각 이상 -> AI 냉장 슬롯만 선별 중단, 상온 스낵 매출 유지';
+      } else if (scId === 'vending_expiry' && st.id === 'store-3') {
+        stockoutLossNoAi = 0.19;
+        stockoutLossWithAi = 0.03; // AI Level 1 applies 30% closing discount to recover cost
+        riskNote = '신선 간식 기한 임박 -> AI 30% 마감 할인 자동 적용으로 폐기 로스 방어';
       }
 
       const revNoAi = scenOrders * (1 - Math.min(0.85, abandonNoAi + stockoutLossNoAi)) * avgOrderPrice;

@@ -5,7 +5,7 @@
  * 3. Cold Path : Financial ledger, unit-economics P&L, cashflow schedule, AI logs & cards
  */
 
-import { STORE_CONFIGS, FINANCE_CONSTANTS } from '../config/stores.js';
+import { STORE_CONFIGS, FINANCE_CONSTANTS, VENDING_SLOTS_BY_STORE } from '../config/stores.js';
 
 const MAX_TIMESERIES_POINTS = 120;
 const MAX_DVR_SNAPSHOTS = 90;
@@ -76,6 +76,28 @@ export function createInitialStoreState(cfg) {
       fillPct: cfg.initialInventory.trashPct,
       status: cfg.initialInventory.trashPct >= 80 ? 'warning' : 'online',
     },
+    vending: {
+      id: cfg.layout.vending.id,
+      label: cfg.layout.vending.label,
+      status: 'online', // 'online' | 'warning' | 'fault'
+      internalTempC: 4.2,
+      targetTempC: 4.0,
+      coolingFault: false,
+      compressorKw: 0.38,
+      dropSensorStatus: 'ok', // 'ok' | 'jam'
+      lastDispenseSimSec: -999,
+      lastFaultNote: null,
+      stockPct: 75,
+      minExpiryDays: 1,
+      slots: (VENDING_SLOTS_BY_STORE[cfg.id] || []).map((s) => ({
+        ...s,
+        basePrice: s.price,
+        discountPct: 0,
+        locked: false,
+        jammed: false,
+        soldToday: Math.floor(Math.random() * 4),
+      })),
+    },
     speaker: {
       activeUntilSimSec: 0,
       lastMessage: '',
@@ -141,6 +163,14 @@ export function createInitialStoreState(cfg) {
       orderCount: 0,
       pendingSettlementAR: 0, // T+2 unsettled card sales
       recentOrders: [],
+      // Vending machine separate tracking
+      vendingRevenue: 0,
+      vendingCost: 0,
+      vendingRentalCost: 0,
+      vendingWasteLoss: 0,
+      vendingOrderCount: 0,
+      abandonmentSavedRevenue: 0,
+      abandonmentSavedCount: 0,
     },
   };
 }
@@ -267,6 +297,19 @@ export class StateStore {
         hvac: { ...st.hvac },
         lights: { ...st.lights },
         trash: { ...st.trash },
+        vending: {
+          status: st.vending.status,
+          internalTempC: st.vending.internalTempC,
+          stockPct: st.vending.stockPct,
+          minExpiryDays: st.vending.minExpiryDays,
+          slots: st.vending.slots.map((sl) => ({
+            id: sl.id,
+            stock: sl.stock,
+            maxStock: sl.maxStock,
+            jammed: sl.jammed,
+            locked: sl.locked,
+          })),
+        },
         iceMaker: { ...st.iceMaker },
         machines: st.machines.map((m) => ({
           id: m.id,

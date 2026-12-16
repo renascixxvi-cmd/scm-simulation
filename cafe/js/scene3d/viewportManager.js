@@ -436,6 +436,60 @@ export class ViewportManager {
         );
       }
 
+      // 5B. Refrigerated Multi-Vending Machine: Live Slot Stock, Dispense Flash, Status LED & Gauge
+      const vm = snapStore && snapStore.vending ? snapStore.vending : liveStore.vending;
+      if (vm && refs.vmStatusLed) {
+        const vmHex = STATUS_HEX[vm.status] || STATUS_HEX.online;
+        refs.vmStatusLed.material.color.setHex(vmHex);
+
+        // Dispense chute flash for 6 sim-seconds after purchase
+        const dispensing = !dvrSnap && (this.stateStore.simTimeSec - liveStore.vending.lastDispenseSimSec < 8);
+        refs.vmDispenseLed.visible = Boolean(dispensing);
+
+        // Emissive fault pulse
+        if (vm.status === 'fault') {
+          const pulse = 0.5 + 0.5 * Math.sin(this.elapsedSec * 7);
+          refs.vmBody.material.emissive.setHex(0x991b1b);
+          refs.vmBody.material.emissiveIntensity = 0.28 + pulse * 0.35;
+        } else {
+          refs.vmBody.material.emissive.setHex(0x000000);
+          refs.vmBody.material.emissiveIntensity = 0;
+        }
+
+        // Sync each of the 6 interior shelf slots to live stock count & color
+        liveStore.vending.slots.forEach((liveSl, idx) => {
+          const slotData = vm.slots[idx] || liveSl;
+          const itemMeshes = refs.vmSlotMeshes[idx];
+          if (!itemMeshes) return;
+          const ratio = slotData.stock / Math.max(1, slotData.maxStock);
+          const visibleCount = slotData.stock === 0 ? 0 : Math.max(1, Math.ceil(ratio * itemMeshes.length));
+          itemMeshes.forEach((mesh, k) => {
+            mesh.visible = k < visibleCount;
+            if (slotData.jammed) {
+              mesh.material.color.setHex(0xdc2626);
+            } else if (slotData.locked) {
+              mesh.material.color.setHex(0x64748b);
+            } else {
+              mesh.material.color.setHex(liveSl.color || 0x3b82f6);
+            }
+          });
+        });
+
+        const vmGaugeVis = showGauges || vm.status !== 'online';
+        refs.vmGauge.sprite.visible = vmGaugeVis;
+        refs.vmLeader.visible = vmGaugeVis;
+        if (redrawHeavy && vmGaugeVis) {
+          const expTag = vm.minExpiryDays <= 1 ? ' · D-1' : '';
+          drawGaugeCanvas(
+            refs.vmGauge,
+            '자판기',
+            vm.stockPct,
+            STATUS_CSS[vm.status] || '#16a34a',
+            `${vm.internalTempC.toFixed(1)}°C${expTag}`
+          );
+        }
+      }
+
       // 6. 4-Way HVAC Airflow Streamlines & Smooth Thermal/CO2 Canvas Heatmap
       const hvacActive = hvac.mode !== 'off' && hvac.fanLevel > 0.05;
       const isThermal = activeLayer === 'thermal';

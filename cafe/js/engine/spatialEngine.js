@@ -142,7 +142,11 @@ export class SpatialEngine {
     if (Math.random() < prob) {
       const door = store.config.layout.door;
       const isLoiterer = Math.random() < store.config.unpaidLoiterProb && this.findFreeSeat(store) !== null;
+      // Scenario 3: Standalone vending walk-in (highest in Store 3 apartment family store)
+      const vendingOnlyProb = store.id === 'store-3' ? 0.28 : store.id === 'store-2' ? 0.12 : 0.10;
+      const isVendingOnly = !isLoiterer && Math.random() < vendingOnlyProb;
       const anchor = store.config.layout.queueAnchor;
+      const vmPos = this.getVendingStandPoint(store);
 
       // Wake up dimmed lights when someone enters
       if (store.lights.dimmed) {
@@ -157,10 +161,10 @@ export class SpatialEngine {
         id: `obj-${globalCustomerSeq++}`,
         x: door.x + (Math.random() - 0.5) * 0.3,
         z: door.z - 0.2,
-        targetX: anchor.x,
-        targetZ: anchor.z,
+        targetX: isVendingOnly ? vmPos.x : anchor.x,
+        targetZ: isVendingOnly ? vmPos.z : anchor.z,
         facing: Math.PI,
-        state: isLoiterer ? 'walking_to_seat' : 'entering',
+        state: isLoiterer ? 'walking_to_seat' : isVendingOnly ? 'vending_walk' : 'entering',
         paid: false,
         unpaidLongStay: false,
         seatId: null,
@@ -169,6 +173,8 @@ export class SpatialEngine {
         orderStartedSimSec: null,
         orderedMenu: null,
         hasDrink: false,
+        hasVendingItem: false,
+        vendingReason: isVendingOnly ? 'standalone' : null,
       };
 
       if (isLoiterer) {
@@ -185,6 +191,29 @@ export class SpatialEngine {
 
       store.customers.push(customer);
     }
+  }
+
+  getVendingStandPoint(store) {
+    const v = store.config.layout.vending;
+    const dist = 0.85;
+    return {
+      x: v.x + Math.sin(v.rotY || 0) * dist,
+      z: v.z + Math.cos(v.rotY || 0) * dist,
+    };
+  }
+
+  pickVendingSlot(store) {
+    const usable = store.vending.slots.filter((s) => !s.locked && !s.jammed && s.stock > 0);
+    if (usable.length === 0) return null;
+    // Discounted items attract ~2x higher selection weight
+    const weights = usable.map((s) => (s.discountPct > 0 ? 2.2 : 1.0));
+    const total = weights.reduce((a, b) => a + b, 0);
+    let r = Math.random() * total;
+    for (let i = 0; i < usable.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return usable[i];
+    }
+    return usable[0];
   }
 
   findFreeSeat(store) {
@@ -246,12 +275,22 @@ export class SpatialEngine {
         c.targetZ = anchor.z + Math.min(3, qIdx) * 0.35;
 
         // Queue abandonment if queue is long (>= 4) or all machines are faulted
+        // Scenario 2: Abandonment Absorption — 55% divert to vending machine instead of leaving empty-handed!
         const workingMachines = store.machines.filter((m) => m.status === 'online' || m.status === 'warning');
         if ((queueList.length >= 4 && Math.random() < 0.015 * dtSimSec) || workingMachines.length === 0) {
-          c.state = 'exiting';
-          c.targetX = store.config.layout.door.x;
-          c.targetZ = store.config.layout.door.z;
           store.spatial.totalAbandoned += 1;
+          const absorbProb = store.id === 'store-1' ? 0.62 : 0.45;
+          if (Math.random() < absorbProb && this.pickVendingSlot(store)) {
+            const vmPos = this.getVendingStandPoint(store);
+            c.state = 'vending_walk';
+            c.vendingReason = 'abandon_save';
+            c.targetX = vmPos.x;
+            c.targetZ = vmPos.z;
+          } else {
+            c.state = 'exiting';
+            c.targetX = store.config.layout.door.x;
+            c.targetZ = store.config.layout.door.z;
+          }
           continue;
         }
 
@@ -300,6 +339,17 @@ export class SpatialEngine {
           store.spatial.leadTimeSamples.push(leadSec);
           if (store.spatial.leadTimeSamples.length > 25) store.spatial.leadTimeSamples.shift();
 
+          // Scenario 1: Companion Purchase (highest in Store 2 study cafe)
+          const companionProb = store.id === 'store-2' ? 0.34 : store.id === 'store-1' ? 0.18 : 0.22;
+          if (!c.hasVendingItem && Math.random() < companionProb && this.pickVendingSlot(store)) {
+            const vmPos = this.getVendingStandPoint(store);
+            c.state = 'vending_walk';
+            c.vendingReason = 'companion';
+            c.targetX = vmPos.x;
+            c.targetZ = vmPos.z;
+            continue;
+          }
+
           const wantSeat = Math.random() > store.config.takeoutRatio;
           const freeSeat = wantSeat ? this.findFreeSeat(store) : null;
 
@@ -330,7 +380,7 @@ export class SpatialEngine {
         }
         if (now >= c.stateUntilSimSec) {
           c.seatId = null;
-          if (c.hasDrink) {
+          if (c.hasDrink || c.hasVendingItem) {
             // Walk to trash bin before exiting
             c.state = 'dropping_trash';
             c.targetX = store.config.layout.trash.x - 0.5;
@@ -341,10 +391,44 @@ export class SpatialEngine {
             c.targetZ = store.config.layout.door.z;
           }
         }
+      } else if (c.state === 'vending_walk') {
+        if (dist < 0.35) {
+          c.state = 'vending_buy';
+          c.stateUntilSimSec = now + 10 + Math.random() * 8;
+        }
+      } else if (c.state === 'vending_buy') {
+        if (now >= c.stateUntilSimSec) {
+          const slot = this.pickVendingSlot(store);
+          if (slot) {
+            slot.stock = Math.max(0, slot.stock - 1);
+            slot.soldToday += 1;
+            store.vending.lastDispenseSimSec = now;
+            c.paid = true;
+            c.hasVendingItem = true;
+            store.spatial.totalPurchased += 1;
+            this.financeEngine.recordVendingOrder(store, slot, now, c.vendingReason === 'abandon_save');
+          }
+
+          // After vending purchase: sit if seat available & not takeout/abandon_save, else exit
+          const wantSeat = c.vendingReason !== 'abandon_save' && Math.random() > store.config.takeoutRatio * 0.8;
+          const freeSeat = wantSeat ? this.findFreeSeat(store) : null;
+          if (freeSeat) {
+            c.seatId = freeSeat.id;
+            c.state = 'walking_to_seat';
+            c.targetX = freeSeat.x;
+            c.targetZ = freeSeat.z;
+            c.stateUntilSimSec = now + store.config.avgStayMin * 60 * (0.5 + Math.random() * 0.7);
+          } else {
+            c.state = 'exiting';
+            c.targetX = store.config.layout.door.x;
+            c.targetZ = store.config.layout.door.z;
+          }
+        }
       } else if (c.state === 'dropping_trash') {
         if (dist < 0.45) {
-          this.telemetryEngine.onCustomerTrashDrop(store, c.hasDrink);
+          this.telemetryEngine.onCustomerTrashDrop(store, c.hasDrink, c.hasVendingItem);
           c.hasDrink = false;
+          c.hasVendingItem = false;
           c.state = 'exiting';
           c.targetX = store.config.layout.door.x;
           c.targetZ = store.config.layout.door.z;
@@ -389,8 +473,9 @@ export class SpatialEngine {
     // Outside temperature
     store.env.outsideTempC = heatwaveActive ? 34.5 : 27.5;
 
-    // Natural drift toward outside temp + human body heat + machine heat
-    const passiveHeatGain = (store.env.outsideTempC - store.env.tempC) * 0.015 + (occ * 0.035) / areaFactor;
+    // Natural drift toward outside temp + human body heat + 24h vending compressor rear heat
+    const vendingHeatGain = (store.vending.compressorKw * 0.11) / areaFactor;
+    const passiveHeatGain = (store.env.outsideTempC - store.env.tempC) * 0.015 + (occ * 0.035) / areaFactor + vendingHeatGain;
 
     let hvacEffect = 0;
     let hvacKw = 0.05;

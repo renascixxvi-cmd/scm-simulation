@@ -114,6 +114,7 @@ export const STORE_CONFIGS = [
       ],
       iceMaker: { id: 'ice-1', label: '제빙기', x: -2.2, z: 0.55 },
       trash: { id: 'trash-1', label: '스마트 쓰레기통', x: 2.4, z: 1.8 },
+      vending: { id: 'vm-1', label: '멀티 자판기', x: 0.45, z: -2.42, rotY: 0 },
       hvac: { id: 'hvac-1', label: '천장형 냉난방기', x: 0.0, z: -0.8 },
       pickupPoint: { x: -0.9, z: -0.9 },
       queueAnchor: { x: -0.5, z: 1.4 },
@@ -173,6 +174,7 @@ export const STORE_CONFIGS = [
       ],
       iceMaker: { id: 'ice-2', label: '제빙기', x: -3.8, z: 0.2 },
       trash: { id: 'trash-2', label: '스마트 쓰레기통', x: -0.9, z: 2.8 },
+      vending: { id: 'vm-2', label: '멀티 자판기', x: -1.85, z: -3.22, rotY: 0 },
       hvac: { id: 'hvac-2', label: '시스템 냉난방기', x: 0.8, z: -0.4 },
       pickupPoint: { x: -2.5, z: -1.1 },
       queueAnchor: { x: -2.2, z: 1.6 },
@@ -256,6 +258,7 @@ export const STORE_CONFIGS = [
       ],
       iceMaker: { id: 'ice-3', label: '제빙기', x: -1.6, z: 1.2 },
       trash: { id: 'trash-3', label: '스마트 쓰레기통', x: 1.7, z: 3.8 },
+      vending: { id: 'vm-3', label: '멀티 자판기', x: 1.92, z: 2.35, rotY: -Math.PI / 2 },
       hvac: { id: 'hvac-3', label: '천장형 냉난방기', x: 0.0, z: -1.8 },
       pickupPoint: { x: -0.4, z: 0.5 },
       queueAnchor: { x: -0.4, z: 3.2 },
@@ -276,6 +279,35 @@ export const STORE_CONFIGS = [
     },
   },
 ];
+
+export const VENDING_SLOTS_BY_STORE = {
+  'store-1': [
+    { id: 'v1-1', name: '단백질 쉐이크', price: 3500, cost: 1950, stock: 7, maxStock: 10, expiryDays: 4, chilled: true, color: 0x3b82f6 },
+    { id: 'v1-2', name: '캔 콜드브루', price: 2800, cost: 1350, stock: 8, maxStock: 10, expiryDays: 24, chilled: true, color: 0x78350f },
+    { id: 'v1-3', name: '프로틴 에너지바', price: 2400, cost: 1250, stock: 9, maxStock: 10, expiryDays: 45, chilled: false, color: 0xd97706 },
+    { id: 'v1-4', name: '에그마요 샌드위치', price: 4200, cost: 2450, stock: 4, maxStock: 8, expiryDays: 1, chilled: true, color: 0xeab308 },
+    { id: 'v1-5', name: '닭가슴살 랩', price: 4800, cost: 2800, stock: 5, maxStock: 8, expiryDays: 2, chilled: true, color: 0x16a34a },
+    { id: 'v1-6', name: '제로 아메리카노 캔', price: 2200, cost: 1050, stock: 8, maxStock: 10, expiryDays: 30, chilled: true, color: 0x334155 },
+  ],
+  'store-2': [
+    { id: 'v2-1', name: '버터 휘낭시에', price: 2900, cost: 1550, stock: 6, maxStock: 10, expiryDays: 2, chilled: true, color: 0xd97706 },
+    { id: 'v2-2', name: '다크 초콜릿 바', price: 2200, cost: 1150, stock: 9, maxStock: 10, expiryDays: 60, chilled: false, color: 0x451a03 },
+    { id: 'v2-3', name: '사워 젤리 팩', price: 2000, cost: 980, stock: 8, maxStock: 10, expiryDays: 90, chilled: false, color: 0xec4899 },
+    { id: 'v2-4', name: '제로 콜라 캔', price: 1800, cost: 850, stock: 9, maxStock: 10, expiryDays: 40, chilled: true, color: 0xdc2626 },
+    { id: 'v2-5', name: '에너지 드링크', price: 2600, cost: 1350, stock: 7, maxStock: 10, expiryDays: 50, chilled: true, color: 0x16a34a },
+    { id: 'v2-6', name: '티라미수 컵케이크', price: 4500, cost: 2550, stock: 4, maxStock: 8, expiryDays: 1, chilled: true, color: 0x92400e },
+  ],
+  'store-3': [
+    { id: 'v3-1', name: '어린이 유기농 주스', price: 2000, cost: 1050, stock: 8, maxStock: 10, expiryDays: 18, chilled: true, color: 0xf97316 },
+    { id: 'v3-2', name: '생수 500ml', price: 1000, cost: 380, stock: 9, maxStock: 10, expiryDays: 120, chilled: true, color: 0x38bdf8 },
+    { id: 'v3-3', name: '바나나 우유', price: 2100, cost: 1180, stock: 6, maxStock: 10, expiryDays: 3, chilled: true, color: 0xfacc15 },
+    { id: 'v3-4', name: '플레인 마들렌', price: 2600, cost: 1380, stock: 7, maxStock: 10, expiryDays: 2, chilled: true, color: 0xd97706 },
+    { id: 'v3-5', name: '미니 치즈 케이크', price: 3900, cost: 2200, stock: 3, maxStock: 8, expiryDays: 1, chilled: true, color: 0xf59e0b },
+    { id: 'v3-6', name: '곡물 쿠키 팩', price: 2500, cost: 1300, stock: 8, maxStock: 10, expiryDays: 40, chilled: false, color: 0x78716c },
+  ],
+};
+
+export const VENDING_DAILY_RENTAL_KRW = 6500;
 
 export const SCHEDULED_OUTFLOWS = [
   { id: 'out-beans', label: '원두·파우더 정기 발주', daysFromNow: 1, amount: 1180000 },

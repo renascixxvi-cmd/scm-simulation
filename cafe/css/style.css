@@ -1101,6 +1101,30 @@ html, body {
   gap: 10px;
 }
 
+.vm-slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vm-slot-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.vm-slot-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 @media (max-width: 1240px) {
   .sim-layout {
     grid-template-columns: 1fr;

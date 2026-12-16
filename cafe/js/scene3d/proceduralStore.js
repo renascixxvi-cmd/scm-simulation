@@ -174,6 +174,16 @@ export function drawThermalHeatmap(overlay, storeConfig, env, hvac, customers) {
     ctx.fillRect(0, 0, w, h);
   });
 
+  // 24h Vending Machine rear compressor thermal signature
+  if (storeConfig.layout.vending) {
+    const vp = toPx(storeConfig.layout.vending.x, storeConfig.layout.vending.z);
+    const grad = ctx.createRadialGradient(vp.x, vp.y, 2, vp.x, vp.y, 22);
+    grad.addColorStop(0, 'rgba(234, 88, 12, 0.52)');
+    grad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }
+
   tex.needsUpdate = true;
 }
 
@@ -772,6 +782,116 @@ export function buildProceduralStore(storeConfig) {
   trashGroup.add(trashGauge.sprite);
   group.add(trashGroup);
 
+  // --- 8B. Refrigerated Multi-Vending Machine (6 Live Slots + Glass Front + Pickup Chute + Terminal) ---
+  const vmCfg = layout.vending;
+  const vmGroup = new THREE.Group();
+  vmGroup.position.set(vmCfg.x, 0, vmCfg.z);
+  vmGroup.rotation.y = vmCfg.rotY || 0;
+
+  // Main insulated cabinet
+  const vmBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.98, 1.86, 0.70),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.25 })
+  );
+  vmBody.position.y = 0.93;
+  vmBody.castShadow = true;
+  vmBody.receiveShadow = true;
+  tagClickable(vmBody, 'vending', vmCfg.id, `${storeConfig.code} 멀티 자판기`);
+  vmGroup.add(vmBody);
+
+  // Illuminated chilled interior showcase backing
+  const vmInterior = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 1.02, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xe0f2fe, emissiveIntensity: 0.35, roughness: 0.4 })
+  );
+  vmInterior.position.set(-0.10, 1.18, 0.30);
+  vmGroup.add(vmInterior);
+
+  // 2 Shelves x 3 Columns = 6 Live Product Slots (each with 3 visual item blocks)
+  const vmSlotMeshes = [];
+  const shelfYs = [1.38, 0.94];
+  const colXs = [-0.30, -0.10, 0.10];
+
+  shelfYs.forEach((sy) => {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.025, 0.22), brushedSteelMat);
+    shelf.position.set(-0.10, sy - 0.11, 0.28);
+    vmGroup.add(shelf);
+
+    colXs.forEach((cx) => {
+      const items = [];
+      for (let k = 0; k < 3; k++) {
+        const itemMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.13, 0.17, 0.08),
+          new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.35 })
+        );
+        itemMesh.position.set(cx, sy - 0.01, 0.33 - k * 0.055);
+        vmGroup.add(itemMesh);
+        items.push(itemMesh);
+      }
+      vmSlotMeshes.push(items);
+    });
+  });
+
+  // Tempered front glass pane
+  const vmGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 1.04),
+    new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.24, roughness: 0.08 })
+  );
+  vmGlass.position.set(-0.10, 1.18, 0.356);
+  tagClickable(vmGlass, 'vending', vmCfg.id, `${storeConfig.code} 멀티 자판기`);
+  vmGroup.add(vmGlass);
+
+  // Bottom pickup dispense chute + dispense flash LED
+  const vmChute = new THREE.Mesh(
+    new THREE.BoxGeometry(0.66, 0.26, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 })
+  );
+  vmChute.position.set(-0.10, 0.36, 0.33);
+  vmGroup.add(vmChute);
+
+  const vmDispenseLed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.62, 0.035, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  );
+  vmDispenseLed.position.set(-0.10, 0.50, 0.355);
+  vmDispenseLed.visible = false;
+  vmGroup.add(vmDispenseLed);
+
+  // Right-side payment terminal + status LED
+  const vmTerminal = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.32, 0.06), brushedSteelMat);
+  vmTerminal.position.set(0.35, 1.08, 0.355);
+  vmGroup.add(vmTerminal);
+
+  const vmPayLed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.04, 0.02),
+    new THREE.MeshBasicMaterial({ color: 0x16a34a })
+  );
+  vmPayLed.position.set(0.35, 1.21, 0.388);
+  vmGroup.add(vmPayLed);
+
+  // Top Status LED Bar (Green / Amber / Red)
+  const vmStatusLed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.94, 0.055, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0x16a34a })
+  );
+  vmStatusLed.position.set(0, 1.82, 0.34);
+  vmGroup.add(vmStatusLed);
+
+  // Floating 3D Billboard Gauge + Leader Line
+  const vmGauge = makeGaugeSprite();
+  vmGauge.sprite.position.set(0, 2.52, 0);
+  vmGroup.add(vmGauge.sprite);
+
+  const vmLeader = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006, 0.006, 0.38, 6),
+    new THREE.MeshBasicMaterial({ color: 0x94a3b8 })
+  );
+  vmLeader.position.set(0, 2.06, 0);
+  vmLeader.visible = false;
+  vmGroup.add(vmLeader);
+
+  group.add(vmGroup);
+
   // --- 9. 4-Way Ceiling Cassette HVAC + Curved Airflow Particles ---
   const hvacGroup = new THREE.Group();
   hvacGroup.position.set(layout.hvac.x, ceilingY + 0.04, layout.hvac.z);
@@ -944,6 +1064,12 @@ export function buildProceduralStore(storeConfig) {
       iceGauge,
       trashRing,
       trashGauge,
+      vmBody,
+      vmSlotMeshes,
+      vmDispenseLed,
+      vmStatusLed,
+      vmGauge,
+      vmLeader,
       hvacVents,
       airflowPoints,
       pSeeds,

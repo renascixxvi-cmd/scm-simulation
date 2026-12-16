@@ -15,10 +15,12 @@ export class TelemetryEngine {
     inv.iceKg = Math.max(0, inv.iceKg - menu.uses.iceKg);
   }
 
-  onCustomerTrashDrop(store, hadDrink) {
-    if (!hadDrink) return;
-    // Each disposed cup adds ~1.4% to trash bin fill (more in store-2 due to longer dwell & extra waste)
-    const delta = store.id === 'store-2' ? 1.8 : 1.3;
+  onCustomerTrashDrop(store, hadDrink, hadVendingItem = false) {
+    if (!hadDrink && !hadVendingItem) return;
+    // Cans, PET bottles, and snack wrappers have larger volume than coffee cups
+    let delta = 0;
+    if (hadDrink) delta += store.id === 'store-2' ? 1.8 : 1.3;
+    if (hadVendingItem) delta += 2.6;
     store.trash.fillPct = Math.min(100, store.trash.fillPct + delta);
     this.updateTrashStatus(store);
   }
@@ -94,13 +96,47 @@ export class TelemetryEngine {
         }
       });
 
-      // 3. Total store instantaneous power (kW)
+      // 2B. Vending Machine 24h Refrigeration Physics, Telemetry & Expiry Check
+      const vm = st.vending;
+      const dtMin = dtSimSec / 60;
+      if (vm.coolingFault) {
+        vm.internalTempC = Math.min(16.5, vm.internalTempC + 0.18 * dtMin);
+        vm.compressorKw = 0.62;
+      } else {
+        vm.internalTempC += (vm.targetTempC - vm.internalTempC) * Math.min(1, dtMin * 0.25) + (Math.random() - 0.5) * 0.04;
+        vm.compressorKw = 0.38;
+      }
+
+      let totalStock = 0;
+      let totalMax = 0;
+      let minExp = 99;
+      let hasJam = false;
+      vm.slots.forEach((sl) => {
+        totalStock += sl.stock;
+        totalMax += sl.maxStock;
+        if (sl.stock > 0 && sl.expiryDays < minExp) minExp = sl.expiryDays;
+        if (sl.jammed) hasJam = true;
+      });
+      vm.stockPct = totalMax > 0 ? Math.round((totalStock / totalMax) * 100) : 0;
+      vm.minExpiryDays = minExp;
+      vm.dropSensorStatus = hasJam ? 'jam' : 'ok';
+
+      if (hasJam || vm.coolingFault || vm.internalTempC > 8.5) {
+        vm.status = 'fault';
+      } else if (vm.stockPct < 35 || vm.minExpiryDays <= 1) {
+        vm.status = 'warning';
+      } else {
+        vm.status = 'online';
+      }
+
+      // 3. Total store instantaneous power (kW) — includes 24h vending compressor base load
       const lightKw = st.lights.dimmed ? 0.14 : 0.36;
       st.power.currentKw =
         FINANCE_CONSTANTS.BASE_POWER_KW +
         lightKw +
         st.hvac.powerKw +
         st.iceMaker.powerKw +
+        vm.compressorKw +
         machinesPowerKw;
 
       // 4. Update Trash status

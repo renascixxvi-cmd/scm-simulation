@@ -220,6 +220,90 @@ export class MockLiveBroker extends DataAdapter {
         break;
       }
 
+      case 'vending_set_discount': {
+        const sl = st.vending.slots.find((x) => x.id === payload.slotId);
+        if (sl) {
+          const pct = Math.max(0, Math.min(50, Number(payload.discountPct) || 0));
+          sl.discountPct = pct;
+          sl.price = Math.round((sl.basePrice * (1 - pct / 100)) / 100) * 100;
+          this.stateStore.recordEvent(
+            storeId,
+            'info',
+            `${st.code} 자판기 [${sl.name}] ${pct > 0 ? `${pct}% 할인 적용 (${sl.price}원)` : '정가 복원'}`
+          );
+        }
+        break;
+      }
+
+      case 'vending_toggle_lock': {
+        const sl = st.vending.slots.find((x) => x.id === payload.slotId);
+        if (sl) {
+          sl.locked = Boolean(payload.locked);
+          this.stateStore.recordEvent(
+            storeId,
+            'info',
+            `${st.code} 자판기 [${sl.name}] 슬롯 ${sl.locked ? '판매 잠금' : '판매 재개'}`
+          );
+        }
+        break;
+      }
+
+      case 'vending_clear_jam': {
+        const sl = st.vending.slots.find((x) => x.id === payload.slotId) || st.vending.slots.find((x) => x.jammed);
+        if (sl) {
+          sl.jammed = false;
+          sl.locked = false;
+          st.vending.dropSensorStatus = 'ok';
+          st.vending.lastFaultNote = null;
+          this.stateStore.recordEvent(storeId, 'info', `${st.code} 자판기 [${sl.name}] 모터 원격 재구동 및 결제 취소 완료`);
+        }
+        break;
+      }
+
+      case 'vending_lock_chilled': {
+        st.vending.slots.forEach((sl) => {
+          if (sl.chilled) sl.locked = true;
+        });
+        this.stateStore.recordEvent(storeId, 'warning', `${st.code} 자판기 냉장·신선 슬롯 선별 판매 중단 (상온 스낵 유지)`);
+        break;
+      }
+
+      case 'vending_fix_cooling': {
+        st.vending.coolingFault = false;
+        st.vending.internalTempC = 4.2;
+        st.vending.lastFaultNote = null;
+        st.vending.slots.forEach((sl) => {
+          if (!sl.jammed) sl.locked = false;
+        });
+        this.stateStore.recordEvent(storeId, 'info', `${st.code} 자판기 컴프레서 원격 복구 및 냉장 정상화`);
+        break;
+      }
+
+      case 'vending_restock': {
+        let wasteQty = 0;
+        st.vending.slots.forEach((sl) => {
+          if (sl.expiryDays <= 1 && sl.stock > 0) {
+            this.financeEngine.recordVendingWaste(st, sl, sl.stock);
+            wasteQty += sl.stock;
+          }
+          sl.stock = sl.maxStock;
+          sl.expiryDays = sl.chilled ? 7 : 45;
+          sl.discountPct = 0;
+          sl.price = sl.basePrice;
+          sl.locked = false;
+          sl.jammed = false;
+        });
+        st.vending.coolingFault = false;
+        st.vending.internalTempC = 4.2;
+        st.vending.lastFaultNote = null;
+        this.stateStore.recordEvent(
+          storeId,
+          'info',
+          `${st.code} 자판기 전 슬롯 보충 완료${wasteQty > 0 ? ` (임박 상품 ${wasteQty}개 회수·폐기 집계)` : ''}`
+        );
+        break;
+      }
+
       default:
         return { ok: false, error: `Unknown command ${commandType}` };
     }
@@ -322,6 +406,38 @@ export class MockLiveBroker extends DataAdapter {
         st2.trash.fillPct = 91;
         st2.trash.status = 'warning';
         this.stateStore.recordEvent('store-2', 'danger', '[돌발주입] 2호점 밀집 CO2(1320ppm) 및 쓰레기통 91% 임계');
+        break;
+      }
+
+      case 'vending_jam': {
+        const st1 = this.stateStore.stores['store-1'];
+        const sl = st1.vending.slots[1] || st1.vending.slots[0];
+        sl.jammed = true;
+        st1.vending.dropSensorStatus = 'jam';
+        st1.vending.status = 'fault';
+        st1.vending.lastFaultNote = `[${sl.name}] 적외선 투출 센서 걸림 (Drop Failure)`;
+        this.stateStore.recordEvent('store-1', 'danger', `[돌발주입] 1호점 자판기 [${sl.name}] 투출 걸림(Drop Failure)`);
+        break;
+      }
+
+      case 'vending_cooling': {
+        const st2 = this.stateStore.stores['store-2'];
+        st2.vending.coolingFault = true;
+        st2.vending.internalTempC = 11.4;
+        st2.vending.status = 'fault';
+        st2.vending.lastFaultNote = '컴프레서 냉각 이상 (내부 11.4°C · 변질 위험)';
+        this.stateStore.recordEvent('store-2', 'danger', '[돌발주입] 2호점 자판기 냉각 이상 (내부 온도 11.4°C 상승)');
+        break;
+      }
+
+      case 'vending_expiry': {
+        const st3 = this.stateStore.stores['store-3'];
+        const freshSlot = st3.vending.slots.find((s) => s.chilled) || st3.vending.slots[0];
+        freshSlot.expiryDays = 1;
+        freshSlot.discountPct = 0;
+        freshSlot.price = freshSlot.basePrice;
+        freshSlot.stock = Math.max(4, freshSlot.stock);
+        this.stateStore.recordEvent('store-3', 'warning', `[돌발주입] 3호점 자판기 [${freshSlot.name}] 소비기한 임박(D-1)`);
         break;
       }
     }

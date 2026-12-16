@@ -86,6 +86,28 @@ export class AiOpsEngine {
           );
         }
       }
+
+      // 1D. Vending Drop Sensor Jam -> Auto-lock jammed slot & auto-refund
+      st.vending.slots.forEach((sl) => {
+        if (sl.jammed && !sl.locked) {
+          this.dataAdapter.sendCommand(st.id, 'vending_toggle_lock', { slotId: sl.id, locked: true });
+          this.logAutonomous(
+            stateStore,
+            st.id,
+            `${st.code} 자판기 [${sl.name}] 투출 센서 걸림 감지 -> 해당 슬롯 자동 잠금 및 결제 자동 취소`
+          );
+        }
+
+        // 1E. Near-expiry fresh snack (D-1) -> Auto apply 30% closing discount to prevent full waste
+        if (sl.stock > 0 && sl.expiryDays <= 1 && sl.discountPct === 0 && !sl.locked) {
+          this.dataAdapter.sendCommand(st.id, 'vending_set_discount', { slotId: sl.id, discountPct: 30 });
+          this.logAutonomous(
+            stateStore,
+            st.id,
+            `${st.code} 자판기 [${sl.name}] 소비기한 임박(D-${sl.expiryDays}) -> 마감 할인 30% 자동 적용 (${sl.price.toLocaleString('ko-KR')}원)`
+          );
+        }
+      });
     });
   }
 
@@ -179,6 +201,25 @@ export class AiOpsEngine {
           });
         }
       }
+
+      // 2D. Vending Cooling Anomaly -> Propose selective lock of chilled slots (keep ambient snacks open)
+      const unlockedChilled = st.vending.slots.filter((sl) => sl.chilled && !sl.locked && sl.stock > 0);
+      if ((st.vending.coolingFault || st.vending.internalTempC > 8.5) && unlockedChilled.length > 0) {
+        const dedupeKey = `vm-cool-${st.id}`;
+        if (!this.hasPendingCard(stateStore, dedupeKey)) {
+          this.addPendingCard(stateStore, {
+            dedupeKey,
+            storeId: st.id,
+            storeCode: st.code,
+            severity: 'danger',
+            title: `${st.code} 자판기 냉각 이상(${st.vending.internalTempC.toFixed(1)}°C) 냉장 슬롯 선별 중단`,
+            diagnosis: `내부 온도가 적정 냉장 범위(4°C)를 이탈했습니다. 상온 스낵은 유지하고 변질 위험 냉장·신선 슬롯 ${unlockedChilled.length}개만 선별 판매 중단할까요?`,
+            impact: '식중독·변질 클레임 사전 차단 및 상온 스낵 매출 유지',
+            actionLabel: '냉장 슬롯만 판매 중단',
+            command: { storeId: st.id, type: 'vending_lock_chilled', payload: {} },
+          });
+        }
+      }
     });
   }
 
@@ -230,14 +271,17 @@ export class AiOpsEngine {
   updateLevel3Advisory(stateStore) {
     const stores = stateStore.getStoreList();
 
-    // 1. Optimal 3-store visit order based on earliest critical resource ETA
+    // 1. Optimal 3-store visit order based on earliest critical resource ETA (including vending restock/expiry)
     const route = stores
       .map((st) => {
+        const vmNearExp = st.vending.slots.some((sl) => sl.stock > 0 && sl.expiryDays <= 1);
+        const vmEta = vmNearExp ? 60 : st.vending.stockPct < 35 ? 110 : 320;
         const items = [
           { label: '컵', eta: st.inventoryEtaMin.cups, pct: Math.round((st.inventory.cups / st.config.inventoryMax.cups) * 100) },
           { label: '얼음', eta: st.inventoryEtaMin.ice, pct: Math.round((st.inventory.iceKg / st.config.inventoryMax.iceKg) * 100) },
           { label: '원두', eta: st.inventoryEtaMin.beans, pct: Math.round((st.inventory.beansG / st.config.inventoryMax.beansG) * 100) },
           { label: '쓰레기통', eta: st.inventoryEtaMin.trash, pct: Math.round(st.trash.fillPct) },
+          { label: vmNearExp ? '자판기(기한임박 회수)' : '자판기 보충', eta: vmEta, pct: st.vending.stockPct },
         ];
         items.sort((a, b) => a.eta - b.eta);
         const bottleneck = items[0];
@@ -255,6 +299,11 @@ export class AiOpsEngine {
 
     stateStore.ai.restockRoute = route;
 
+    // Dead SKU detection across vending machines
+    const allSlots = stores.flatMap((st) => st.vending.slots.map((sl) => ({ storeCode: st.code, ...sl })));
+    const deadSku = [...allSlots].sort((a, b) => a.soldToday - b.soldToday)[0];
+    const totalSavedRev = stores.reduce((s, x) => s + x.finance.abandonmentSavedRevenue, 0);
+
     // 2. Dynamic multi-factor briefing
     const totalRev = stores.reduce((s, x) => s + x.finance.grossRevenue, 0);
     const totalProfit = stores.reduce((s, x) => s + x.finance.operatingProfit, 0);
@@ -264,11 +313,9 @@ export class AiOpsEngine {
 
     stateStore.ai.briefingSummary =
       `현재(${formatSimTime(stateStore.simTimeSec)}) 3개 지점 누적 매출 ${formatKRW(totalRev)}, ` +
-      `추정 영업이익 ${formatKRW(totalProfit)}입니다. ` +
-      `보충·청소 최우선 방문 지점은 ${topRoute.code}(${topRoute.name})이며, ` +
-      `${topRoute.bottleneckLabel} 임계까지 약 ${topRoute.minEtaMin >= 999 ? '여유' : `${topRoute.minEtaMin}분`} 남았습니다. ` +
-      `전력 부하는 ${highestPowerStore.code}(${highestPowerStore.power.currentKw.toFixed(2)}kW)가 가장 높고, ` +
-      `수익 방어 점검이 필요한 지점은 ${worstProfitStore.code}(BEP ${worstProfitStore.finance.bepAchievementPct.toFixed(0)}%)입니다.`;
+      `추정 영업이익 ${formatKRW(totalProfit)}이며, 멀티 자판기가 대기 이탈자 흡수로 ${formatKRW(totalSavedRev)}의 매출을 방어했습니다. ` +
+      `최우선 방문 지점은 ${topRoute.code}(${topRoute.bottleneckLabel}, 임계 ${topRoute.minEtaMin >= 999 ? '여유' : `${topRoute.minEtaMin}분`})입니다. ` +
+      (deadSku ? `저회전 품목(Dead SKU)으로 ${deadSku.storeCode} [${deadSku.name}]이 포착되어 상권 맞춤 대체 입고를 권장합니다.` : '');
   }
 
   /**

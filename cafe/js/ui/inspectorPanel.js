@@ -84,6 +84,16 @@ export class InspectorPanelUI {
         this.dataAdapter.sendCommand(storeId, 'broadcast_tts', { message: msg });
       } else if (cmd === 'restock_store') {
         this.dataAdapter.sendCommand(storeId, 'restock_store', {});
+      } else if (cmd === 'vending_discount') {
+        this.dataAdapter.sendCommand(storeId, 'vending_set_discount', { slotId: id, discountPct: Number(val) });
+      } else if (cmd === 'vending_lock') {
+        this.dataAdapter.sendCommand(storeId, 'vending_toggle_lock', { slotId: id, locked: val === 'true' });
+      } else if (cmd === 'vending_clear_jam') {
+        this.dataAdapter.sendCommand(storeId, 'vending_clear_jam', { slotId: id });
+      } else if (cmd === 'vending_fix_cooling') {
+        this.dataAdapter.sendCommand(storeId, 'vending_fix_cooling', {});
+      } else if (cmd === 'vending_restock') {
+        this.dataAdapter.sendCommand(storeId, 'vending_restock', {});
       } else if (cmd === 'ai_approve') {
         this.aiOpsEngine.approveAction(this.stateStore, id);
       } else if (cmd === 'ai_reject') {
@@ -252,6 +262,37 @@ export class InspectorPanelUI {
           }).join('')}
         </div>
       `;
+    } else if (sel.kind === 'vending') {
+      const vm = st.vending;
+      title = `${st.code} · ${vm.label}`;
+      bodyHtml = `
+        <div class="kv-grid">
+          <div><span class="kv-label">설비 상태</span><span class="status-pill status-${vm.status}">${vm.status.toUpperCase()}</span></div>
+          <div><span class="kv-label">내부 냉장온도</span><strong class="${vm.internalTempC > 8 ? 'text-red' : 'text-blue'}">${vm.internalTempC.toFixed(1)}°C</strong></div>
+          <div><span class="kv-label">전체 재고율</span><strong>${vm.stockPct}%</strong></div>
+          <div><span class="kv-label">컴프레서 부하</span><strong>${vm.compressorKw.toFixed(2)} kW</strong></div>
+        </div>
+        ${vm.lastFaultNote ? `<div class="alert-line alert-danger">${vm.lastFaultNote}</div>` : ''}
+        <div class="btn-row" style="margin-bottom:8px;">
+          ${vm.dropSensorStatus === 'jam' ? `<button class="btn btn-xs btn-primary" data-cmd="vending_clear_jam" data-store="${st.id}">모터 재구동·결제취소</button>` : ''}
+          ${vm.coolingFault ? `<button class="btn btn-xs btn-primary" data-cmd="vending_fix_cooling" data-store="${st.id}">냉각기 원격 복구</button>` : ''}
+          <button class="btn btn-xs" data-cmd="vending_restock" data-store="${st.id}">전 슬롯 보충·기한회수</button>
+        </div>
+        <div class="vm-slot-list">
+          ${vm.slots.map((sl) => `
+            <div class="vm-slot-row">
+              <div>
+                <strong>${sl.name}</strong>
+                <span class="muted-xs">${sl.stock}/${sl.maxStock} · ${sl.price.toLocaleString('ko-KR')}원 · D-${sl.expiryDays}</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-xs ${sl.discountPct > 0 ? 'btn-primary' : ''}" data-cmd="vending_discount" data-store="${st.id}" data-id="${sl.id}" data-val="${sl.discountPct > 0 ? 0 : 30}">${sl.discountPct > 0 ? '할인해제' : '30%할인'}</button>
+                <button class="btn btn-xs ${sl.locked ? 'btn-danger' : ''}" data-cmd="vending_lock" data-store="${st.id}" data-id="${sl.id}" data-val="${!sl.locked}">${sl.locked ? '잠금해제' : '잠금'}</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
     } else if (sel.kind === 'customer') {
       const c = st.customers.find((x) => x.id === sel.id);
       title = `${st.code} · 익명 객체 ${sel.id}`;
@@ -303,10 +344,20 @@ export class InspectorPanelUI {
         acc.profit += f.operatingProfit;
         acc.orders += f.orderCount;
         acc.dailyFixed += st.config.dailyFixedCost;
+        acc.vmRev += f.vendingRevenue;
+        acc.vmCost += f.vendingCost;
+        acc.vmWaste += f.vendingWasteLoss;
+        acc.vmOrders += f.vendingOrderCount;
+        acc.savedRev += f.abandonmentSavedRevenue;
+        acc.savedCnt += f.abandonmentSavedCount;
         return acc;
       },
-      { gross: 0, net: 0, bom: 0, card: 0, elec: 0, fixed: 0, profit: 0, orders: 0, dailyFixed: 0 }
+      { gross: 0, net: 0, bom: 0, card: 0, elec: 0, fixed: 0, profit: 0, orders: 0, dailyFixed: 0, vmRev: 0, vmCost: 0, vmWaste: 0, vmOrders: 0, savedRev: 0, savedCnt: 0 }
     );
+    const coffeeRev = agg.gross - agg.vmRev;
+    const coffeeCost = agg.bom - agg.vmCost;
+    const coffeeContrib = coffeeRev / 1.1 - coffeeCost;
+    const vmContrib = agg.vmRev / 1.1 - agg.vmCost - agg.vmWaste;
 
     const contrib = agg.net - agg.bom - agg.card - agg.elec;
     const bepPct = Math.max(0, Math.min(200, (contrib / Math.max(1, agg.dailyFixed)) * 100));
@@ -348,10 +399,30 @@ export class InspectorPanelUI {
           <div class="pnl-row sub"><span>- 원재료 원가 (BOM)</span><span class="text-red">-${formatKRW(agg.bom)}</span></div>
           <div class="pnl-row sub"><span>- 카드 결제 수수료 (1.5%)</span><span class="text-red">-${formatKRW(agg.card)}</span></div>
           <div class="pnl-row sub"><span>- 실시간 전력비 (공조·머신 연동)</span><span class="text-red">-${formatKRW(agg.elec)}</span></div>
-          <div class="pnl-row sub"><span>- 일할 고정비 (임대·렌탈·보안)</span><span class="text-red">-${formatKRW(agg.fixed)}</span></div>
+          <div class="pnl-row sub"><span>- 일할 고정비 (임대·렌탈·보안·자판기)</span><span class="text-red">-${formatKRW(agg.fixed)}</span></div>
+          ${agg.vmWaste > 0 ? `<div class="pnl-row sub"><span>- 자판기 소비기한 폐기 손실</span><span class="text-red">-${formatKRW(agg.vmWaste)}</span></div>` : ''}
           <div class="pnl-row total">
             <span>실시간 추정 영업이익</span>
             <strong class="${agg.profit >= 0 ? 'text-green' : 'text-red'}">${formatKRW(agg.profit)}</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <div class="section-head">
+          <h3>커피 vs 멀티 자판기 부문 성과</h3>
+          <span class="badge badge-blue">이탈 방어 ${formatKRW(agg.savedRev)}</span>
+        </div>
+        <div class="kv-grid compact">
+          <div class="metric-box">
+            <span class="kv-label">커피 부문 매출 / 기여이익</span>
+            <strong>${formatKRW(coffeeRev)}</strong>
+            <div class="muted-xs">기여이익 ${formatKRW(coffeeContrib)}</div>
+          </div>
+          <div class="metric-box">
+            <span class="kv-label">자판기 매출 (${agg.vmOrders}건)</span>
+            <strong class="text-blue">${formatKRW(agg.vmRev)}</strong>
+            <div class="muted-xs">기여이익 ${formatKRW(vmContrib)} · 이탈흡수 ${agg.savedCnt}건</div>
           </div>
         </div>
       </section>
@@ -497,6 +568,38 @@ export class InspectorPanelUI {
           <div class="tts-row">
             <input id="tts-input-${st.id}" class="input-sm" type="text" placeholder="안내방송 문구 입력 (예: 1인 1음료 안내)" />
             <button class="btn btn-xs btn-primary" data-cmd="broadcast_tts" data-store="${st.id}">TTS 송출</button>
+          </div>
+        </div>
+
+        <div class="device-card">
+          <div class="device-head">
+            <strong>멀티 자판기 (${st.vending.internalTempC.toFixed(1)}°C · 재고 ${st.vending.stockPct}%)</strong>
+            <span class="status-pill status-${st.vending.status}">${st.vending.status.toUpperCase()}</span>
+          </div>
+          <div class="telemetry-strip">
+            <span>컴프레서 ${st.vending.compressorKw.toFixed(2)}kW</span>
+            <span>투출센서 ${st.vending.dropSensorStatus.toUpperCase()}</span>
+            <span>최단기한 D-${st.vending.minExpiryDays}</span>
+          </div>
+          ${st.vending.lastFaultNote ? `<div class="alert-line alert-danger">${st.vending.lastFaultNote}</div>` : ''}
+          <div class="btn-row" style="margin-bottom:8px;">
+            ${st.vending.dropSensorStatus === 'jam' ? `<button class="btn btn-xs btn-primary" data-cmd="vending_clear_jam" data-store="${st.id}">모터 재구동</button>` : ''}
+            ${st.vending.coolingFault ? `<button class="btn btn-xs btn-primary" data-cmd="vending_fix_cooling" data-store="${st.id}">냉각기 복구</button>` : ''}
+            <button class="btn btn-xs" data-cmd="vending_restock" data-store="${st.id}">보충·기한회수 완료</button>
+          </div>
+          <div class="vm-slot-list">
+            ${st.vending.slots.map((sl) => `
+              <div class="vm-slot-row">
+                <div>
+                  <strong>${sl.name}</strong>
+                  <span class="muted-xs">${sl.stock}/${sl.maxStock} · ${sl.price.toLocaleString('ko-KR')}원 · D-${sl.expiryDays}</span>
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-xs ${sl.discountPct > 0 ? 'btn-primary' : ''}" data-cmd="vending_discount" data-store="${st.id}" data-id="${sl.id}" data-val="${sl.discountPct > 0 ? 0 : 30}">${sl.discountPct > 0 ? '할인해제' : '30%할인'}</button>
+                  <button class="btn btn-xs ${sl.locked ? 'btn-danger' : ''}" data-cmd="vending_lock" data-store="${st.id}" data-id="${sl.id}" data-val="${!sl.locked}">${sl.locked ? '해제' : '잠금'}</button>
+                </div>
+              </div>
+            `).join('')}
           </div>
         </div>
 

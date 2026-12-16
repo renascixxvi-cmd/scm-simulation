@@ -3,7 +3,7 @@
  * Separates real-time P&L (accrued profit) from Cashflow (T+2 PG settlement & scheduled outflows).
  */
 
-import { FINANCE_CONSTANTS, SCHEDULED_OUTFLOWS } from '../config/stores.js';
+import { FINANCE_CONSTANTS, SCHEDULED_OUTFLOWS, VENDING_DAILY_RENTAL_KRW } from '../config/stores.js';
 
 export class FinanceEngine {
   /**
@@ -22,6 +22,14 @@ export class FinanceEngine {
       for (let i = 0; i < count; i++) {
         const menu = menuCatalog[i % menuCatalog.length];
         this.recordOrder(st, menu, stateStore.simTimeSec - (count - i) * 180, false);
+      }
+      // Seed realistic morning vending sales (including abandonment saves at Store 1)
+      const vSeeds = st.id === 'store-1' ? 9 : st.id === 'store-2' ? 7 : 6;
+      for (let i = 0; i < vSeeds; i++) {
+        const slot = st.vending.slots[i % st.vending.slots.length];
+        if (slot) {
+          this.recordVendingOrder(st, slot, stateStore.simTimeSec - (vSeeds - i) * 600, st.id === 'store-1' && i < 4);
+        }
       }
       st.power.todayKwh = st.id === 'store-2' ? 14.5 : st.id === 'store-1' ? 10.2 : 9.8;
       this.recomputeStorePnl(st, startOfDayHours);
@@ -54,6 +62,42 @@ export class FinanceEngine {
     }
   }
 
+  recordVendingOrder(store, slot, simTimeSec, isAbandonmentSave = false) {
+    const f = store.finance;
+    const gross = slot.price;
+    const netExVat = gross / (1 + FINANCE_CONSTANTS.VAT_RATE);
+    const cardFee = gross * FINANCE_CONSTANTS.CARD_FEE_RATE;
+
+    f.grossRevenue += gross;
+    f.netRevenueExVat += netExVat;
+    f.bomCost += slot.cost;
+    f.cardFee += cardFee;
+    f.orderCount += 1;
+    f.pendingSettlementAR += (gross - cardFee);
+
+    f.vendingRevenue += gross;
+    f.vendingCost += slot.cost;
+    f.vendingOrderCount += 1;
+    if (isAbandonmentSave) {
+      f.abandonmentSavedRevenue += gross;
+      f.abandonmentSavedCount += 1;
+    }
+
+    f.recentOrders.unshift({
+      simTimeSec,
+      menuName: `[자판기] ${slot.name}`,
+      price: gross,
+      bomCost: slot.cost,
+      margin: Math.round(netExVat - slot.cost - cardFee),
+    });
+    if (f.recentOrders.length > 15) f.recentOrders.pop();
+  }
+
+  recordVendingWaste(store, slot, qty) {
+    if (qty <= 0) return;
+    store.finance.vendingWasteLoss += slot.cost * qty;
+  }
+
   /**
    * Update continuous costs (electricity & prorated fixed cost) every simulation tick.
    */
@@ -70,14 +114,16 @@ export class FinanceEngine {
   recomputeStorePnl(store, elapsedDayHours) {
     const f = store.finance;
     f.electricityCost = store.power.todayKwh * FINANCE_CONSTANTS.POWER_KRW_PER_KWH;
-    // Prorate daily fixed cost across 24 hours
-    f.proratedFixedCost = store.config.dailyFixedCost * Math.min(1, elapsedDayHours / 24);
+    // Prorate daily fixed cost + vending machine daily rental across 24 hours
+    f.vendingRentalCost = VENDING_DAILY_RENTAL_KRW * Math.min(1, elapsedDayHours / 24);
+    f.proratedFixedCost = (store.config.dailyFixedCost + VENDING_DAILY_RENTAL_KRW) * Math.min(1, elapsedDayHours / 24);
     f.operatingProfit =
       f.netRevenueExVat -
       f.bomCost -
       f.cardFee -
       f.electricityCost -
-      f.proratedFixedCost;
+      f.proratedFixedCost -
+      f.vendingWasteLoss;
 
     // BEP achievement against full daily fixed cost + variable costs accrued so far
     const contributionMargin = f.netRevenueExVat - f.bomCost - f.cardFee - f.electricityCost;
