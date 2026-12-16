@@ -1,4 +1,4 @@
-// 중소 제조공장 손익·생존 리허설 앱 컨트롤러
+// 화장품·생활용품 OEM/ODM 스마트 공장 시뮬레이터 컨트롤러
 import {
   FACTORY_PRESETS,
   FACTORY_CRISES,
@@ -20,11 +20,21 @@ import {
 
 import { Factory3DTwin } from './factory3d.js';
 
-let currentConfig = normalizeFactoryConfig(FACTORY_PRESETS.auto_cnc);
+let currentConfig = normalizeFactoryConfig(FACTORY_PRESETS.skincare_serum);
 let activePreviewCrisisId = 'baseline';
+let activeCrises = [...FACTORY_CRISES];
+let selectedMatrixKey = 'current_baseline::baseline';
+let caseFilterMode = 'all';
+let caseSortMode = 'profit_desc';
+
 let factoryTwin = null;
+let lastSimResult = null;
 let lastStressResult = null;
 let lastDesignMeta = null;
+
+// 90-Day Live Factory Playback state
+let currentDay = 1;
+let playTimer = null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -45,7 +55,7 @@ function renderPresets() {
     return `
       <button type="button" class="preset-btn ${active}" data-preset="${p.id}">
         <span class="preset-btn-name">${escapeHtml(p.name)}</span>
-        <span class="preset-btn-meta">단가 ${formatKrwWon(p.unitPrice)} · ${shiftLabel} · DSO ${p.dsoDays}일</span>
+        <span class="preset-btn-meta">단가 ${formatKrwWon(p.unitPrice)} · 일 ${p.dailyOrder}EA · ${shiftLabel} · DSO ${p.dsoDays}일</span>
       </button>
     `;
   }).join('');
@@ -54,9 +64,13 @@ function renderPresets() {
     btn.addEventListener('click', () => {
       const id = btn.dataset.preset;
       if (!FACTORY_PRESETS[id]) return;
-      currentConfig = normalizeFactoryConfig({ ...FACTORY_PRESETS[id], extraMonthlyOpex: 0 });
+      currentConfig = normalizeFactoryConfig({ ...FACTORY_PRESETS[id], extraMonthlyOpex: 0, assemblyLines: 2, aoiUpgrade: false, tpmActive: false });
+      activeCrises = [...FACTORY_CRISES];
+      activePreviewCrisisId = 'baseline';
+      selectedMatrixKey = 'current_baseline::baseline';
       syncInputsFromConfig();
-      renderAllLive();
+      syncCrisisButtons();
+      refreshEverything();
     });
   });
 }
@@ -105,7 +119,13 @@ function readConfigFromInputs() {
   });
 }
 
-function renderCashflowSvg(series) {
+function syncCrisisButtons() {
+  document.querySelectorAll('[data-preview-crisis]').forEach((b) => {
+    b.classList.toggle('active-crisis', b.dataset.previewCrisis === activePreviewCrisisId);
+  });
+}
+
+function renderCashflowSvg(series, activeDay = null) {
   const wrap = $('chart-cashflow');
   if (!wrap || !series.length) return;
   const W = 540;
@@ -115,15 +135,10 @@ function renderCashflowSvg(series) {
   const innerH = H - pad.t - pad.b;
 
   const vals = [0];
-  series.forEach((pt) => {
-    vals.push(pt.cash, pt.cumProfit);
-  });
+  series.forEach((pt) => vals.push(pt.cash, pt.cumProfit));
   let minV = Math.min(...vals);
   let maxV = Math.max(...vals);
-  if (maxV - minV < 1000000) {
-    maxV += 5000000;
-    minV -= 5000000;
-  }
+  if (maxV - minV < 1000000) { maxV += 5000000; minV -= 5000000; }
   const span = maxV - minV;
 
   const xOf = (i) => pad.l + (i / Math.max(1, series.length - 1)) * innerW;
@@ -142,6 +157,17 @@ function renderCashflowSvg(series) {
     `;
   }).join('');
 
+  let markerSvg = '';
+  if (activeDay && activeDay >= 1 && activeDay <= series.length) {
+    const idx = activeDay - 1;
+    const mx = xOf(idx);
+    const my = yOf(series[idx].cash);
+    markerSvg = `
+      <line x1="${mx.toFixed(1)}" y1="${pad.t}" x2="${mx.toFixed(1)}" y2="${pad.t + innerH}" stroke="#1d4ed8" stroke-width="1.2" stroke-dasharray="2 2" opacity="0.65" />
+      <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="4.5" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.5" />
+    `;
+  }
+
   wrap.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block;">
       ${gridLines}
@@ -149,46 +175,10 @@ function renderCashflowSvg(series) {
       <text x="${W - pad.r}" y="${(zeroY - 4).toFixed(1)}" text-anchor="end" font-size="10" font-weight="700" fill="#dc2626">0원 (현금 고갈)</text>
       <path d="${profitPath}" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="5 3" />
       <path d="${cashPath}" fill="none" stroke="#2563eb" stroke-width="2.6" />
+      ${markerSvg}
       <text x="${pad.l}" y="${H - 8}" font-size="10.5" fill="#64748b">Day 1</text>
       <text x="${pad.l + innerW * 0.5}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="#64748b">Day 45</text>
       <text x="${W - pad.r}" y="${H - 8}" text-anchor="end" font-size="10.5" fill="#64748b">Day 90</text>
-    </svg>
-  `;
-}
-
-function renderHistogramSvg(bins, p10, median, p90) {
-  const wrap = $('chart-hist');
-  if (!wrap || !bins.length) return;
-  const W = 460;
-  const H = 200;
-  const pad = { t: 18, r: 14, b: 36, l: 28 };
-  const innerW = W - pad.l - pad.r;
-  const innerH = H - pad.t - pad.b;
-  const maxC = Math.max(1, ...bins.map((b) => b.count));
-  const bw = innerW / bins.length;
-
-  const bars = bins.map((b, i) => {
-    const h = (b.count / maxC) * innerH;
-    const x = pad.l + i * bw + 3;
-    const y = pad.t + innerH - h;
-    const mid = (b.from + b.to) / 2;
-    const fill = mid < 0 ? '#ef4444' : '#3b82f6';
-    return `
-      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(4, bw - 6).toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}" opacity="0.86">
-        <title>${formatKrwMan(b.from)} ~ ${formatKrwMan(b.to)}: ${b.count}건</title>
-      </rect>
-      <text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">${b.count > 0 ? b.count : ''}</text>
-    `;
-  }).join('');
-
-  wrap.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block;">
-      ${bars}
-      <line x1="${pad.l}" y1="${pad.t + innerH}" x2="${W - pad.r}" y2="${pad.t + innerH}" stroke="#cbd5e1" />
-      <text x="${pad.l}" y="${H - 18}" font-size="10" fill="#b91c1c" font-weight="700">P10: ${escapeHtml(formatKrwMan(p10))}</text>
-      <text x="${W / 2}" y="${H - 18}" text-anchor="middle" font-size="10" fill="#0f172a" font-weight="800">중앙값: ${escapeHtml(formatKrwMan(median))}</text>
-      <text x="${W - pad.r}" y="${H - 18}" text-anchor="end" font-size="10" fill="#047857" font-weight="700">P90: ${escapeHtml(formatKrwMan(p90))}</text>
-      <text x="${W / 2}" y="${H - 4}" text-anchor="middle" font-size="9.5" fill="#64748b">빨간 막대: 90일 적자 구간 · 파란 막대: 흑자 구간</text>
     </svg>
   `;
 }
@@ -233,67 +223,121 @@ function renderDecisionCliffSvg(cliff) {
   `;
 }
 
-function renderAllLive() {
-  const previewCrisis = FACTORY_CRISES.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
-  const stat = computeStaticFactoryMetrics(currentConfig);
-  const sim = simulateFactory(currentConfig, previewCrisis, 90);
-  const shifts = compareShifts(currentConfig, 90);
+function renderHistogramSvg(bins, p10, median, p90) {
+  const wrap = $('chart-hist');
+  if (!wrap || !bins.length) return;
+  const W = 460;
+  const H = 190;
+  const pad = { t: 18, r: 14, b: 36, l: 28 };
+  const innerW = W - pad.l - pad.r;
+  const innerH = H - pad.t - pad.b;
+  const maxC = Math.max(1, ...bins.map((b) => b.count));
+  const bw = innerW / bins.length;
 
-  // Sync 3D Factory Digital Twin & HUD
-  const effOee = Math.max(25, Math.min(98, Math.round(currentConfig.oeePct + (previewCrisis.oeeDeltaPct || 0))));
-  const effDefect = Math.max(0.2, Number((currentConfig.defectPct + (previewCrisis.defectDeltaPct || 0)).toFixed(1)));
+  const bars = bins.map((b, i) => {
+    const h = (b.count / maxC) * innerH;
+    const x = pad.l + i * bw + 3;
+    const y = pad.t + innerH - h;
+    const mid = (b.from + b.to) / 2;
+    const fill = mid < 0 ? '#ef4444' : '#3b82f6';
+    return `
+      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(4, bw - 6).toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}" opacity="0.86">
+        <title>${formatKrwMan(b.from)} ~ ${formatKrwMan(b.to)}: ${b.count}건</title>
+      </rect>
+      <text x="${(x + (bw - 6) / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#475569">${b.count > 0 ? b.count : ''}</text>
+    `;
+  }).join('');
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" style="display:block;">
+      ${bars}
+      <line x1="${pad.l}" y1="${pad.t + innerH}" x2="${W - pad.r}" y2="${pad.t + innerH}" stroke="#cbd5e1" />
+      <text x="${pad.l}" y="${H - 18}" font-size="10" fill="#b91c1c" font-weight="700">P10: ${escapeHtml(formatKrwMan(p10))}</text>
+      <text x="${W / 2}" y="${H - 18}" text-anchor="middle" font-size="10" fill="#0f172a" font-weight="800">중앙값: ${escapeHtml(formatKrwMan(median))}</text>
+      <text x="${W - pad.r}" y="${H - 18}" text-anchor="end" font-size="10" fill="#047857" font-weight="700">P90: ${escapeHtml(formatKrwMan(p90))}</text>
+      <text x="${W / 2}" y="${H - 4}" text-anchor="middle" font-size="9.5" fill="#64748b">빨간 막대: 90일 적자 구간 · 파란 막대: 흑자 구간</text>
+    </svg>
+  `;
+}
+
+function updatePlaybackFrame(day) {
+  currentDay = Math.max(1, Math.min(90, Math.round(day)));
+  if ($('sld-day')) $('sld-day').value = currentDay;
+  if (!lastSimResult || !lastSimResult.series.length) return;
+
+  const pt = lastSimResult.series[currentDay - 1] || lastSimResult.series[0];
+  const previewCrisis = activeCrises.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
+  const effOee = lastSimResult.effOeePct;
+  const effDefect = lastSimResult.effDefectPct;
   const effOrder = Math.round(currentConfig.dailyOrder * (previewCrisis.demandMult ?? 1));
-  const effUtil = sim.dailyGoodCap > 0 ? Math.round((effOrder / sim.dailyGoodCap) * 100) : 999;
-  const isOutage = (previewCrisis.outageDays || 0) > 0;
-  const isCashAlert = !sim.survived || sim.minCash < currentConfig.initialCash * 0.25;
+  const effUtil = lastSimResult.dailyGoodCap > 0 ? Math.round((effOrder / lastSimResult.dailyGoodCap) * 100) : 999;
+  const isOutageToday = Boolean(pt.isOutage);
+  const isWeekendToday = !pt.isWorkday;
+  const isCashAlertToday = pt.cash <= 0 || pt.cash < currentConfig.initialCash * 0.25;
 
   if (factoryTwin) {
     factoryTwin.updateState({
       shiftHours: currentConfig.shiftHours,
       oeePct: effOee,
       defectPct: effDefect,
-      fillRatePct: sim.fillRatePct,
+      fillRatePct: lastSimResult.fillRatePct,
       capacityUtilPct: effUtil,
       assemblyLines: currentConfig.assemblyLines,
       aoiUpgrade: currentConfig.aoiUpgrade,
       tpmActive: currentConfig.tpmActive,
       crisisId: previewCrisis.id,
       crisisName: previewCrisis.shortName,
-      isOutage,
-      isCashAlert,
+      currentDay,
+      isOutage: isOutageToday,
+      isWeekend: isWeekendToday,
+      isCashAlert: isCashAlertToday,
       dailyOrder: effOrder,
-      dailyGoodCap: sim.dailyGoodCap
+      dailyGoodCap: lastSimResult.dailyGoodCap
     });
+  }
+
+  const dayTypeLabel = isOutageToday ? '충진 중단!' : isWeekendToday ? '주말 휴무' : '평일 가동';
+  if ($('lbl-day-readout')) {
+    $('lbl-day-readout').textContent = `Day ${currentDay} (${dayTypeLabel}) · 보유현금 ${formatKrwMan(pt.cash)} · 누적손익 ${formatKrwMan(pt.cumProfit)}`;
+    $('lbl-day-readout').style.color = pt.cash <= 0 ? '#dc2626' : isOutageToday ? '#b45309' : '#0f172a';
   }
   if ($('twin-hud-status')) {
     const lineTxt = currentConfig.assemblyLines === 3 ? '2F 3라인(증설)' : '2F 2라인';
     const aoiTxt = currentConfig.aoiUpgrade ? ' · 3F AOI+' : '';
-    $('twin-hud-status').textContent = `${previewCrisis.shortName} · ${currentConfig.shiftHours}h · OEE ${effOee}% · ${lineTxt}${aoiTxt}`;
+    $('twin-hud-status').textContent = `${previewCrisis.shortName} · Day ${currentDay}(${dayTypeLabel}) · ${currentConfig.shiftHours}h · OEE ${effOee}% · ${lineTxt}${aoiTxt}`;
   }
   if ($('twin-hud-dot')) {
-    $('twin-hud-dot').className = `twin-hud-dot ${isOutage || effOee < 60 ? 'danger' : (effUtil > 95 || isCashAlert ? 'warn' : '')}`;
+    $('twin-hud-dot').className = `twin-hud-dot ${isOutageToday || pt.cash <= 0 || effOee < 60 ? 'danger' : (effUtil > 95 || isCashAlertToday ? 'warn' : '')}`;
   }
   if ($('twin-hud-cap')) {
-    $('twin-hud-cap').textContent = `일 능력 ${sim.dailyGoodCap} EA / 수주 ${effOrder} EA (충족 ${sim.fillRatePct}%)`;
+    $('twin-hud-cap').textContent = `일 능력 ${lastSimResult.dailyGoodCap} EA / 수주 ${effOrder} EA (충족 ${lastSimResult.fillRatePct}%)`;
   }
 
-  // Health badge
+  renderCashflowSvg(lastSimResult.series, currentDay);
+}
+
+function renderLivePnlAndShifts() {
+  const previewCrisis = activeCrises.find((c) => c.id === activePreviewCrisisId) || FACTORY_CRISES[0];
+  const stat = computeStaticFactoryMetrics(currentConfig);
+  const sim = simulateFactory(currentConfig, previewCrisis, 90);
+  const shifts = compareShifts(currentConfig, 90);
+  lastSimResult = sim;
+
   const badge = $('badge-health');
   if (!sim.survived) {
     badge.className = 'pill pill-danger';
-    badge.textContent = `⚠️ Day ${sim.bankruptDay} 현금 고갈 위험`;
+    badge.textContent = `⚠️ [${previewCrisis.shortName}] Day ${sim.bankruptDay} 현금 고갈`;
   } else if (sim.monthlyOperatingProfit <= 0) {
     badge.className = 'pill pill-warn';
-    badge.textContent = '⚠️ 월 영업적자 구조';
+    badge.textContent = `⚠️ [${previewCrisis.shortName}] 월 영업적자`;
   } else if (sim.fillRatePct < 95) {
     badge.className = 'pill pill-warn';
-    badge.textContent = `⚠️ 생산능력 부족 (충족률 ${sim.fillRatePct}%)`;
+    badge.textContent = `⚠️ [${previewCrisis.shortName}] 충진능력 부족 (${sim.fillRatePct}%)`;
   } else {
     badge.className = 'pill pill-ok';
-    badge.textContent = '✓ 정상 흑자·유동성 안정';
+    badge.textContent = `✓ [${previewCrisis.shortName}] 흑자·유동성 안정`;
   }
 
-  // KPI 6 cards
   const profitCls = sim.monthlyOperatingProfit > 0 ? 'ok' : 'danger';
   const cashCls = !sim.survived ? 'danger' : sim.minCash < currentConfig.initialCash * 0.35 ? 'warn' : 'ok';
   const capCls = sim.fillRatePct >= 98 ? 'ok' : sim.fillRatePct >= 85 ? 'warn' : 'danger';
@@ -315,14 +359,14 @@ function renderAllLive() {
       <div class="kpi-note">일 최소 ${Number.isFinite(stat.dailyBepUnits) ? stat.dailyBepUnits.toLocaleString('ko-KR') : '-'} EA (현재 수주 ${currentConfig.dailyOrder} EA/일)</div>
     </div>
     <div class="kpi-box ${capCls}">
-      <div class="kpi-label">일 양품 능력 / 수주 충족률</div>
-      <div class="kpi-val tabular">${stat.dailyGoodCap.toLocaleString('ko-KR')} EA · ${sim.fillRatePct}%</div>
+      <div class="kpi-label">일 양품 충진능력 / 충족률</div>
+      <div class="kpi-val tabular">${sim.dailyGoodCap.toLocaleString('ko-KR')} EA · ${sim.fillRatePct}%</div>
       <div class="kpi-note">설비 부하율 ${stat.capacityUtilPct}% · 90일 납기지연비 ${formatKrwMan(sim.totalLatePenalty)}</div>
     </div>
     <div class="kpi-box">
       <div class="kpi-label">현금전환주기 (DSO - DPO)</div>
       <div class="kpi-val tabular">${stat.cccDays}일</div>
-      <div class="kpi-note">매출채권 ${currentConfig.dsoDays}일 회수 · 자재 ${currentConfig.dpoDays}일 지급</div>
+      <div class="kpi-note">브랜드사 ${sim.effDso}일 회수 · 원부자재 ${sim.effDpo}일 지급</div>
     </div>
     <div class="kpi-box ${cashCls}">
       <div class="kpi-label">90일 최저 보유 현금</div>
@@ -331,9 +375,6 @@ function renderAllLive() {
     </div>
   `;
 
-  renderCashflowSvg(sim.series);
-
-  // Shift comparison table
   $('tbl-shifts').innerHTML = shifts.map((s) => `
     <tr class="${s.isCurrent ? 'active-row' : ''}">
       <td>${escapeHtml(s.label)}</td>
@@ -352,84 +393,169 @@ function renderAllLive() {
     btn.addEventListener('click', () => {
       currentConfig.shiftHours = Number(btn.dataset.shift);
       syncInputsFromConfig();
-      renderAllLive();
+      refreshEverything();
     });
   });
 
-  // Update baseline thresholds & checklist even before running stress test
-  if (!lastStressResult) {
-    renderThresholdsAndChecklist(null, stat);
-  }
+  updatePlaybackFrame(currentDay);
 }
 
-function renderThresholdsAndChecklist(stressRes, stat) {
-  const th = stressRes ? stressRes.thresholds : {
-    monthlyBepUnits: stat.monthlyBepUnits,
-    dailyBepUnits: stat.dailyBepUnits,
-    requiredCashFor90Pct: Math.round(currentConfig.initialCash * 1.15),
-    maxSafeDso: currentConfig.dsoDays
-  };
+function applyExactCaseTo3D(defensePatch, crisisId, key) {
+  if (defensePatch && Object.keys(defensePatch).length > 0) {
+    currentConfig = normalizeFactoryConfig({ ...currentConfig, ...defensePatch });
+    syncInputsFromConfig();
+  }
+  activePreviewCrisisId = crisisId || 'baseline';
+  selectedMatrixKey = key || '';
+  syncCrisisButtons();
+  // Jump to Day 22 if it's an outage crisis so the user immediately sees the outage in 3D, otherwise Day 1
+  const cObj = activeCrises.find((c) => c.id === activePreviewCrisisId);
+  currentDay = cObj && cObj.outageDays > 0 ? 22 : 1;
+  renderLivePnlAndShifts();
+  if (lastStressResult) renderCasesMatrix(lastStressResult);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
 
-  $('threshold-grid').innerHTML = `
-    <div class="th-card">
-      <div class="th-label">① 손익분기 최소 수주량 (BEP)</div>
-      <div class="th-val tabular">월 ${Number.isFinite(th.monthlyBepUnits) ? th.monthlyBepUnits.toLocaleString('ko-KR') : '-'} EA</div>
-      <div class="th-sub">영업일 기준 일 ${Number.isFinite(th.dailyBepUnits) ? th.dailyBepUnits.toLocaleString('ko-KR') : '-'} EA 미만이면 매월 적자</div>
-    </div>
-    <div class="th-card">
-      <div class="th-label">② 위기 90% 생존 최소 운전자본</div>
-      <div class="th-val tabular">${escapeHtml(formatKrwMan(th.requiredCashFor90Pct))}</div>
-      <div class="th-sub">${stressRes ? '10종+ 위기 전수 검증 기준 (현재 ' + formatKrwMan(currentConfig.initialCash) + ')' : '리허설 실행 시 정밀 임계치 산출'}</div>
-    </div>
-    <div class="th-card">
-      <div class="th-label">③ 원가 급등 시 허용 최대 DSO</div>
-      <div class="th-val tabular">${th.maxSafeDso}일 이내</div>
-      <div class="th-sub">현재 계약 DSO ${currentConfig.dsoDays}일 (${currentConfig.dsoDays <= th.maxSafeDso ? '안전 범위' : '단축 권고'})</div>
-    </div>
+function renderCasesMatrix(res) {
+  const wrap = $('cases-matrix-wrap');
+  if (!wrap || !res?.matrix) return;
+
+  if ($('cases-count-badge')) {
+    $('cases-count-badge').textContent = `총 ${res.totalCases}개 경우의 수 (${res.defenseCount}전략 × ${res.crisisCount}위기)`;
+  }
+
+  const crises = res.matrix.crises;
+  // Show current baseline + top 7 strategies in the heatmap for crisp readability (all 270 are in the filter table below)
+  const topRows = res.matrix.rows.slice(0, 8);
+
+  const headerCols = crises.map((c) => `<th title="${escapeHtml(c.name)}">${escapeHtml(c.shortName || c.name)}</th>`).join('');
+  const bodyRows = topRows.map((row) => {
+    const cellsHtml = row.cells.map((cell) => {
+      const key = `${cell.defenseId}::${cell.crisisId}`;
+      const isSel = key === selectedMatrixKey ? 'selected-cell' : '';
+      let cls = 'cell-ok';
+      let tag = '생존';
+      if (!cell.survived) {
+        cls = 'cell-dead';
+        tag = `파산 D${cell.bankruptDay}`;
+      } else if (cell.totalOperatingProfit < 0) {
+        cls = 'cell-warn';
+        tag = '적자생존';
+      } else if (cell.totalOperatingProfit >= 60000000) {
+        cls = 'cell-great';
+        tag = '고수익';
+      }
+      const manShort = `${cell.totalOperatingProfit >= 0 ? '+' : ''}${Math.round(cell.totalOperatingProfit / 10000).toLocaleString('ko-KR')}만`;
+      return `
+        <td>
+          <button type="button" class="matrix-cell-btn ${cls} ${isSel}" data-def-id="${escapeHtml(cell.defenseId)}" data-crisis-id="${escapeHtml(cell.crisisId)}" title="${escapeHtml(cell.defenseName)} × ${escapeHtml(cell.crisisName)} | 90일 손익 ${formatKrwMan(cell.totalOperatingProfit)} | 최저현금 ${formatKrwMan(cell.minCash)}">
+            <span>${tag}</span>
+            <span class="tabular" style="font-size:9.5px; opacity:0.9;">${manShort}</span>
+          </button>
+        </td>
+      `;
+    }).join('');
+
+    return `
+      <tr>
+        <td title="${escapeHtml(row.defense.name)}">${escapeHtml(row.defense.name)} <span class="pill ${row.defense.survivalRatePct >= 90 ? 'pill-ok' : row.defense.survivalRatePct >= 60 ? 'pill-warn' : 'pill-danger'}" style="margin-left:4px;">${row.defense.survivalRatePct}%</span></td>
+        ${cellsHtml}
+      </tr>
+    `;
+  }).join('');
+
+  wrap.innerHTML = `
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>운영·설비 조합 (행) ╲ 현장 위기 (열)</th>
+          ${headerCols}
+        </tr>
+      </thead>
+      <tbody>${bodyRows}</tbody>
+    </table>
   `;
 
-  const items = stressRes ? stressRes.checklist : [
-    `월 최소 ${Number.isFinite(stat.monthlyBepUnits) ? stat.monthlyBepUnits.toLocaleString('ko-KR') : '-'}개 (일 ${Number.isFinite(stat.dailyBepUnits) ? stat.dailyBepUnits.toLocaleString('ko-KR') : '-'}개) 수주 물량이 계약서에 확정되어 있는가?`,
-    `현재 교대제(${currentConfig.shiftHours}시간) 기준 일 양품 능력(${stat.dailyGoodCap}개)이 성수기 수주를 감당할 수 있는가?`,
-    '상단 [🚀 리허설 전수 검증 실행]을 돌려 흑자도산 임계 운전자본과 최강 방어 전략을 확인했는가?'
-  ];
+  wrap.querySelectorAll('.matrix-cell-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const defId = btn.dataset.defId;
+      const crisisId = btn.dataset.crisisId;
+      const row = res.matrix.rows.find((r) => r.defense.id === defId);
+      applyExactCaseTo3D(row?.defense?.patch || {}, crisisId, `${defId}::${crisisId}`);
+    });
+  });
 
-  $('field-checklist').innerHTML = items.map((txt) => `
-    <li>
-      <input type="checkbox" />
-      <span>${escapeHtml(txt)}</span>
-    </li>
+  renderAllCasesTable(res);
+}
+
+function renderAllCasesTable(res) {
+  const tbody = $('tbl-all-cases');
+  if (!tbody || !res?.allRuns) return;
+
+  let list = [...res.allRuns];
+  if (caseFilterMode === 'survived') list = list.filter((r) => r.survived);
+  else if (caseFilterMode === 'bankrupt') list = list.filter((r) => !r.survived);
+  else if (caseFilterMode === 'profitable') list = list.filter((r) => r.survived && r.totalOperatingProfit > 0);
+
+  if (caseSortMode === 'profit_desc') list.sort((a, b) => b.totalOperatingProfit - a.totalOperatingProfit);
+  else if (caseSortMode === 'profit_asc') list.sort((a, b) => a.totalOperatingProfit - b.totalOperatingProfit);
+  else if (caseSortMode === 'cash_asc') list.sort((a, b) => a.minCash - b.minCash);
+  else if (caseSortMode === 'fill_desc') list.sort((a, b) => b.fillRatePct - a.fillRatePct);
+
+  if ($('cases-filter-summary')) {
+    $('cases-filter-summary').textContent = `표시 ${Math.min(list.length, 60)}건 / 조건 일치 ${list.length}건 (전체 ${res.allRuns.length}건)`;
+  }
+
+  const shown = list.slice(0, 60);
+  tbody.innerHTML = shown.map((c) => `
+    <tr>
+      <td><strong>${escapeHtml(c.defenseName)}</strong></td>
+      <td>${escapeHtml(c.crisisShortName)}</td>
+      <td>${c.survived ? '<span class="pill pill-ok">생존</span>' : `<span class="pill pill-danger">파산 Day ${c.bankruptDay}</span>`}</td>
+      <td class="tabular" style="font-weight:800; color:${c.totalOperatingProfit >= 0 ? '#047857' : '#b91c1c'};">${escapeHtml(formatKrwMan(c.totalOperatingProfit))}</td>
+      <td class="tabular" style="color:${c.minCash > 0 ? '#0f172a' : '#b91c1c'};">${escapeHtml(formatKrwMan(c.minCash))}</td>
+      <td class="tabular">${c.fillRatePct}%</td>
+      <td><button type="button" class="btn btn-sm btn-replay-case" data-def-id="${escapeHtml(c.defenseId)}" data-crisis-id="${escapeHtml(c.crisisId)}">3D로 보기</button></td>
+    </tr>
   `).join('');
+
+  tbody.querySelectorAll('.btn-replay-case').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const defId = btn.dataset.defId;
+      const crisisId = btn.dataset.crisisId;
+      const row = res.matrix.rows.find((r) => r.defense.id === defId);
+      applyExactCaseTo3D(row?.defense?.patch || {}, crisisId, `${defId}::${crisisId}`);
+    });
+  });
 }
 
 function renderStressResults(res, design) {
   lastStressResult = res;
   lastDesignMeta = design;
 
+  renderCasesMatrix(res);
+
   const isGem = Boolean(design?.source && design.source.startsWith('gemini-'));
   $('stress-meta-badge').textContent = isGem
-    ? `Gemini (${design.source}) + 코드 ${res.totalCases}건 검증`
-    : `코드 엔진 ${res.totalCases}건 전수 검증 완료`;
+    ? `Gemini (${design.source}) + ${res.totalCases}개 경우의 수 검증`
+    : `코드 엔진 ${res.totalCases}개 경우의 수 실시간 검증`;
 
   const verdictEl = $('stress-verdict');
   const rate = res.baselineSurvivalRatePct;
   const cls = rate >= 90 ? 'ok' : rate >= 60 ? 'warn' : 'danger';
   const headline = rate >= 90
-    ? `현재 공장 조건 생존율 ${rate}% — 위기 내성이 양호합니다.`
+    ? `현재 화장품 OEM 조건 생존율 ${rate}% — 위기 내성이 양호합니다.`
     : rate >= 60
-      ? `현재 공장 조건 생존율 ${rate}% — 복합 위기에서 현금 고갈 위험이 있습니다.`
-      : `현재 공장 조건 생존율 ${rate}% — 고위험! 아래 최강 방어안 적용 또는 운전자본 확충이 시급합니다.`;
+      ? `현재 화장품 OEM 조건 생존율 ${rate}% — 복합 위기에서 현금 고갈 위험이 있습니다.`
+      : `현재 화장품 OEM 조건 생존율 ${rate}% — 고위험! 최강 방어안 적용 또는 운전자본 확충이 시급합니다.`;
 
   const aiTags = design?.aiCrisesNames?.length
-    ? `<br/><span style="font-size:11.5px; opacity:0.9;">🤖 Gemini 설계 맞춤 위기: ${escapeHtml(design.aiCrisesNames.join(' · '))}</span>`
+    ? `<br/><span style="font-size:11.5px; opacity:0.9;">🤖 Gemini 설계 화장품 OEM 맞춤 위기: ${escapeHtml(design.aiCrisesNames.join(' · '))}</span>`
     : '';
 
   verdictEl.className = `status-banner ${cls}`;
   verdictEl.innerHTML = `<strong>${escapeHtml(headline)}</strong><br/>${escapeHtml(design?.architectNote || '')}${aiTags}`;
 
-  $('stress-results-wrap').classList.remove('hidden');
-
-  // 3-Round Adversarial Battle Log (만 개의 가게 스타일)
   if ($('battle-rounds') && Array.isArray(res.adversarialRounds)) {
     $('battle-rounds').innerHTML = res.adversarialRounds.map((r) => `
       <div class="round-card ${escapeHtml(r.tone || 'indigo')}">
@@ -448,7 +574,7 @@ function renderStressResults(res, design) {
     <div class="kpi-box ${cls}">
       <div class="kpi-label">현재 공장 위기 생존율</div>
       <div class="kpi-val tabular">${res.baselineSurvivalRatePct}%</div>
-      <div class="kpi-note">전체 ${res.totalCases}건 평균 생존율 ${res.overallSurvivalRatePct}%</div>
+      <div class="kpi-note">전체 ${res.totalCases}개 경우의 수 평균 생존율 ${res.overallSurvivalRatePct}%</div>
     </div>
     <div class="kpi-box ${res.p10Profit >= 0 ? 'ok' : 'danger'}">
       <div class="kpi-label">최악 10% (P10) 90일 영업이익</div>
@@ -462,7 +588,6 @@ function renderStressResults(res, design) {
     </div>
   `;
 
-  // Crisis bars
   $('crisis-bars').innerHTML = res.crisisBreakdown.map((c) => {
     const color = c.survivalRatePct >= 85 ? '#10b981' : c.survivalRatePct >= 50 ? '#f59e0b' : '#ef4444';
     return `
@@ -477,7 +602,6 @@ function renderStressResults(res, design) {
   renderDecisionCliffSvg(res.decisionCliff);
   renderHistogramSvg(res.histogram, res.p10Profit, res.medianProfit, res.p90Profit);
 
-  // Top 5 defenses
   $('tbl-defenses').innerHTML = res.topDefenses.map((d, idx) => `
     <tr class="${idx === 0 ? 'active-row' : ''}">
       <td><span class="pill ${idx === 0 ? 'pill-ok' : 'pill-blue'}">#${idx + 1}</span></td>
@@ -496,23 +620,83 @@ function renderStressResults(res, design) {
       if (!def) return;
       currentConfig = normalizeFactoryConfig({ ...currentConfig, ...def.patch });
       syncInputsFromConfig();
-      renderAllLive();
+      refreshEverything();
       btn.textContent = '✓ 적용됨';
-      setTimeout(() => { btn.textContent = '공장에 적용'; }, 1500);
+      setTimeout(() => { btn.textContent = '공장에 적용'; }, 1400);
     });
   });
 
   renderThresholdsAndChecklist(res, computeStaticFactoryMetrics(currentConfig));
 }
 
+function renderThresholdsAndChecklist(stressRes, stat) {
+  const th = stressRes.thresholds;
+  $('threshold-grid').innerHTML = `
+    <div class="th-card">
+      <div class="th-label">① 손익분기 최소 수주량 (BEP)</div>
+      <div class="th-val tabular">월 ${Number.isFinite(th.monthlyBepUnits) ? th.monthlyBepUnits.toLocaleString('ko-KR') : '-'} EA</div>
+      <div class="th-sub">영업일 기준 일 ${Number.isFinite(th.dailyBepUnits) ? th.dailyBepUnits.toLocaleString('ko-KR') : '-'} EA 미만이면 매월 적자</div>
+    </div>
+    <div class="th-card">
+      <div class="th-label">② 위기 90% 생존 최소 운전자본</div>
+      <div class="th-val tabular">${escapeHtml(formatKrwMan(th.requiredCashFor90Pct))}</div>
+      <div class="th-sub">전체 ${stressRes.totalCases}개 경우의 수 검증 기준 (현재 ${formatKrwMan(currentConfig.initialCash)})</div>
+    </div>
+    <div class="th-card">
+      <div class="th-label">③ 원료 급등 시 허용 최대 DSO</div>
+      <div class="th-val tabular">${th.maxSafeDso}일 이내</div>
+      <div class="th-sub">현재 계약 DSO ${currentConfig.dsoDays}일 (${currentConfig.dsoDays <= th.maxSafeDso ? '안전 범위' : '선금/단축 권고'})</div>
+    </div>
+  `;
+
+  $('field-checklist').innerHTML = stressRes.checklist.map((txt) => `
+    <li>
+      <input type="checkbox" />
+      <span>${escapeHtml(txt)}</span>
+    </li>
+  `).join('');
+}
+
+function refreshEverything(customDesign = null) {
+  renderLivePnlAndShifts();
+  const design = customDesign || {
+    source: 'local',
+    config: currentConfig,
+    crises: activeCrises,
+    aiCrisesNames: [],
+    architectNote: '현재 좌측에 입력된 화장품 OEM 실제 데이터를 기준으로 10종 현장 위기 × 27종 운영·설비 조합(전체 경우의 수)을 실시간 계산했습니다.'
+  };
+  const stressRes = runFactoryStressTest(currentConfig, { crises: design.crises, horizonDays: 90 });
+  renderStressResults(stressRes, design);
+}
+
+function togglePlayback() {
+  const btn = $('btn-play-90d');
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+    if (btn) btn.textContent = '▶ 90일 가동 재생';
+    return;
+  }
+  if (currentDay >= 90) currentDay = 1;
+  if (btn) btn.textContent = '⏸ 일시정지';
+  playTimer = setInterval(() => {
+    if (currentDay >= 90) {
+      clearInterval(playTimer);
+      playTimer = null;
+      if (btn) btn.textContent = '▶ 90일 가동 재생';
+      return;
+    }
+    updatePlaybackFrame(currentDay + 1);
+  }, 240);
+}
+
 function exportCsvReport() {
-  const stat = computeStaticFactoryMetrics(currentConfig);
-  const sim = simulateFactory(currentConfig, FACTORY_CRISES[0], 90);
   const rows = [
-    ['항목', '값'],
-    ['공장 프리셋', FACTORY_PRESETS[currentConfig.presetId]?.name || currentConfig.presetId],
+    ['[화장품 OEM/ODM 입력 조건]', '값'],
+    ['품목(SKU) 프리셋', FACTORY_PRESETS[currentConfig.presetId]?.name || currentConfig.presetId],
     ['납품단가(원)', currentConfig.unitPrice],
-    ['원재료비(원)', currentConfig.materialCost],
+    ['원료·용기 원가(원)', currentConfig.materialCost],
     ['일 수주량(EA)', currentConfig.dailyOrder],
     ['월 고정비(원)', currentConfig.monthlyFixedCost],
     ['교대제(시간)', currentConfig.shiftHours],
@@ -520,19 +704,22 @@ function exportCsvReport() {
     ['불량률(%)', currentConfig.defectPct],
     ['DSO(일)', currentConfig.dsoDays],
     ['DPO(일)', currentConfig.dpoDays],
-    ['초기 보유현금(원)', currentConfig.initialCash],
-    ['월 예상 매출(원)', sim.monthlyRevenue],
-    ['월 예상 영업이익(원)', sim.monthlyOperatingProfit],
-    ['월 BEP 판매량(EA)', stat.monthlyBepUnits],
-    ['일 양품 능력(EA)', stat.dailyGoodCap],
-    ['90일 최저 현금(원)', sim.minCash]
+    ['초기 보유현금(원)', currentConfig.initialCash]
   ];
 
-  if (lastStressResult) {
+  if (lastStressResult?.allRuns?.length) {
     rows.push([]);
-    rows.push(['[스트레스 테스트 TOP 5 방어 전략]', '위기 생존율(%)', 'P10 90일 손익(원)', '평균 90일 손익(원)', '최저 현금(원)']);
-    lastStressResult.topDefenses.forEach((d) => {
-      rows.push([d.name, d.survivalRatePct, d.p10Profit, d.avgProfit, d.worstMinCash]);
+    rows.push(['운영·설비 전략', '현장 위기 상황', '생존여부', '파산일', '90일 영업이익(원)', '최저 현금(원)', '납기 충족률(%)']);
+    lastStressResult.allRuns.forEach((r) => {
+      rows.push([
+        r.defenseName,
+        r.crisisName,
+        r.survived ? '생존' : '파산',
+        r.bankruptDay || '-',
+        r.totalOperatingProfit,
+        r.minCash,
+        r.fillRatePct
+      ]);
     });
   }
 
@@ -541,7 +728,7 @@ function exportCsvReport() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `factory_survival_report_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `cosmetics_oem_all_cases_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -553,26 +740,82 @@ function initEvents() {
     'inp-penalty', 'inp-cash', 'inp-dso', 'inp-dpo', 'chk-newline',
     'chk-line3', 'chk-aoi'
   ];
+  let debounceTimer = null;
+  const onInputChanged = () => {
+    readConfigFromInputs();
+    renderLivePnlAndShifts();
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => refreshEverything(), 120);
+  };
   inputIds.forEach((id) => {
     const el = $(id);
     if (!el) return;
-    el.addEventListener('input', () => {
-      readConfigFromInputs();
-      renderAllLive();
-    });
-    el.addEventListener('change', () => {
-      readConfigFromInputs();
-      renderAllLive();
-    });
+    el.addEventListener('input', onInputChanged);
+    el.addEventListener('change', onInputChanged);
   });
 
   document.querySelectorAll('#shift-seg .shift-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       currentConfig.shiftHours = Number(btn.dataset.shift);
       syncInputsFromConfig();
-      renderAllLive();
+      refreshEverything();
     });
   });
+
+  // 3D Camera floor presets & cutaway toggle
+  document.querySelectorAll('[data-cam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      if (factoryTwin) factoryTwin.setViewMode(btn.dataset.cam);
+    });
+  });
+
+  if ($('btn-cutaway')) {
+    $('btn-cutaway').addEventListener('click', () => {
+      const btn = $('btn-cutaway');
+      const next = !btn.classList.contains('active');
+      btn.classList.toggle('active', next);
+      btn.textContent = next ? '외벽 절개 ON' : '외벽 절개 OFF';
+      if (factoryTwin) factoryTwin.setCutaway(next);
+    });
+  }
+
+  // Live 90-day Playback controls
+  if ($('btn-play-90d')) $('btn-play-90d').addEventListener('click', togglePlayback);
+  if ($('btn-step-day')) $('btn-step-day').addEventListener('click', () => updatePlaybackFrame(currentDay >= 90 ? 1 : currentDay + 1));
+  if ($('btn-reset-day')) $('btn-reset-day').addEventListener('click', () => updatePlaybackFrame(1));
+  if ($('sld-day')) {
+    $('sld-day').addEventListener('input', (e) => updatePlaybackFrame(Number(e.target.value)));
+  }
+
+  // Live 3D Crisis Preview buttons
+  document.querySelectorAll('[data-preview-crisis]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activePreviewCrisisId = btn.dataset.previewCrisis || 'baseline';
+      selectedMatrixKey = `current_baseline::${activePreviewCrisisId}`;
+      syncCrisisButtons();
+      const cObj = activeCrises.find((c) => c.id === activePreviewCrisisId);
+      currentDay = cObj && cObj.outageDays > 0 ? 22 : 1;
+      renderLivePnlAndShifts();
+      if (lastStressResult) renderCasesMatrix(lastStressResult);
+    });
+  });
+
+  // Cases filter & sort
+  document.querySelectorAll('[data-case-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      caseFilterMode = btn.dataset.caseFilter || 'all';
+      document.querySelectorAll('[data-case-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+      if (lastStressResult) renderAllCasesTable(lastStressResult);
+    });
+  });
+  if ($('sel-cases-sort')) {
+    $('sel-cases-sort').addEventListener('change', (e) => {
+      caseSortMode = e.target.value;
+      if (lastStressResult) renderAllCasesTable(lastStressResult);
+    });
+  }
 
   // Example brief buttons
   document.querySelectorAll('[data-brief]').forEach((btn) => {
@@ -604,13 +847,13 @@ function initEvents() {
     }
   });
 
-  // Run full stress test
+  // Run AI Briefing + Stress test
   $('btn-run-stress').addEventListener('click', async () => {
     const btn = $('btn-run-stress');
     const brief = $('txt-brief').value.trim();
     const apiKey = $('inp-gemini-key').value.trim();
     btn.disabled = true;
-    btn.textContent = '⏳ 전수 검증 중...';
+    btn.textContent = '⏳ AI 설계 및 경우의 수 검증 중...';
 
     try {
       let design;
@@ -619,61 +862,29 @@ function initEvents() {
           ? await requestFactoryGeminiDesign(apiKey, brief, currentConfig)
           : parseFactoryBriefing(brief, currentConfig);
         currentConfig = normalizeFactoryConfig(design.config);
+        activeCrises = design.crises;
         syncInputsFromConfig();
-        renderAllLive();
       } else {
         design = {
           source: 'local',
           config: currentConfig,
-          crises: FACTORY_CRISES,
+          crises: activeCrises,
           aiCrisesNames: [],
-          architectNote: '현재 좌측에 입력된 우리 공장 조건을 기준으로 10종 공장 위기 × 18종 방어 전략을 전수 검증했습니다.'
+          architectNote: '현재 좌측 화장품 OEM 공장 조건을 기준으로 전체 경우의 수를 재검증했습니다.'
         };
       }
-
-      const result = runFactoryStressTest(currentConfig, { crises: design.crises, horizonDays: 90 });
-      renderStressResults(result, design);
+      refreshEverything(design);
     } catch (err) {
       const verdict = $('stress-verdict');
       verdict.className = 'status-banner warn';
       verdict.innerHTML = `<strong>⚠️ Gemini 호출 실패 (${escapeHtml(err.message || err)})</strong> — 내장 파산 설계자로 대체 검증을 실행합니다.`;
       const fallback = parseFactoryBriefing(brief, currentConfig);
-      const result = runFactoryStressTest(currentConfig, { crises: fallback.crises, horizonDays: 90 });
-      renderStressResults(result, fallback);
+      activeCrises = fallback.crises;
+      refreshEverything(fallback);
     } finally {
       btn.disabled = false;
-      btn.textContent = '🚀 리허설 전수 검증 실행';
+      btn.textContent = '🚀 AI 브리핑 반영 & 재검증';
     }
-  });
-
-  // 3D Camera floor presets & cutaway toggle
-  document.querySelectorAll('[data-cam]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      if (factoryTwin) factoryTwin.setViewMode(btn.dataset.cam);
-    });
-  });
-
-  if ($('btn-cutaway')) {
-    $('btn-cutaway').addEventListener('click', () => {
-      const btn = $('btn-cutaway');
-      const next = !btn.classList.contains('active');
-      btn.classList.toggle('active', next);
-      btn.textContent = next ? '외벽 절개 ON' : '외벽 절개 OFF';
-      if (factoryTwin) factoryTwin.setCutaway(next);
-    });
-  }
-
-  // Live 3D Crisis Preview buttons
-  document.querySelectorAll('[data-preview-crisis]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activePreviewCrisisId = btn.dataset.previewCrisis || 'baseline';
-      document.querySelectorAll('[data-preview-crisis]').forEach((b) => {
-        b.classList.toggle('active-crisis', b === btn);
-      });
-      renderAllLive();
-    });
   });
 
   $('btn-export-csv').addEventListener('click', exportCsvReport);
@@ -686,4 +897,4 @@ if (host3d && window.THREE) {
 }
 syncInputsFromConfig();
 initEvents();
-renderAllLive();
+refreshEverything();

@@ -1,4 +1,4 @@
-// 중소 제조공장 전용 AI ‘파산 설계자 × 공장 방어 설계자’ 브리핑 파서
+// 화장품·생활용품 OEM/ODM 제조공장 전용 AI ‘파산 설계자 × 공장 방어 설계자’ 브리핑 파서
 // 숫자 계산은 100% factoryEngine.js 코드 엔진이 수행 (환각 0%)
 
 import { extractJsonFromGeminiResponse, testGeminiApiKey } from '../engine/aiAdvisor.js';
@@ -7,17 +7,17 @@ import { FACTORY_CRISES, FACTORY_PRESETS, normalizeFactoryConfig } from './facto
 export { testGeminiApiKey };
 
 export const FACTORY_BRIEF_EXAMPLES = {
-  auto_cnc: {
-    label: '자동차 부품 CNC 공장',
-    text: '자동차 2차 벤더 부품 가공 공장입니다. 납품단가 48,000원, 원재료 19,500원, 일 수주 120개, 월 고정비 2,800만원, 초기 현금 9,000만원입니다. 현재 2교대로 돌리고 있고 고객사 대금 회수(DSO)가 45일입니다. 원자재가 25% 오르면서 고객사 결제가 65일로 밀리고 설비 고장까지 겹치면 흑자도산할지 걱정됩니다.'
+  skincare_serum: {
+    label: '기초 스킨케어 세럼 OEM',
+    text: '기초 스킨케어 세럼·크림 OEM 공장입니다. 납품단가 12,500원, 원재료·부자재 5,200원, 일 수주 480개, 월 고정비 2,600만원, 보유 현금 8,000만원, DSO 30일입니다. 현재 1교대 운영 중인데 올리브영·인플루언서 프로모션으로 수주가 45% 급증하고 해외 펌프 용기 통관이 5일 지연될 때 2교대 전환이 나을지 충진 3라인 증설이 나을지 알고 싶습니다.'
   },
-  cosmetics_oem: {
-    label: '화장품 OEM 충전 공장',
-    text: '화장품 OEM/ODM 제조공장입니다. 납품단가 12,500원, 원재료 5,200원, 일 수주 480개, 월 고정비 2,600만원, 보유 현금 8,000만원입니다. 현재 1교대 운영 중인데 프로모션 시즌 수주가 40% 급증할 때 2교대로 늘리는 게 나은지, 설비 가동률(OEE)을 올리는 게 나은지 확인하고 싶습니다.'
+  color_cushion: {
+    label: '색조 쿠션·립 다품종',
+    text: '색조 화장품(쿠션·립) 다품종 소량 OEM 공장입니다. 납품단가 16,500원, 원가 6,800원, 일 수주 360개, 월 고정비 2,800만원, 초기 운전자본 8,500만원, DSO 35일입니다. 컬러·호수 교체마다 세척(CIP) 로스로 OEE가 떨어지고 브랜드사 결제가 60일로 밀릴까 봐 걱정됩니다.'
   },
-  food_plant: {
-    label: '식품·음료 소규모 공장',
-    text: '식품·음료 소규모 제조공장입니다. 단가 8,500원, 원물 원가 3,900원, 일 수주 680개, 월 고정비 2,400만원, 초기 운전자본 6,500만원, DSO 15일입니다. 여름 성수기 원물 가격 급등과 클레임 불량률 급증, 원재료 납기 지연이 가장 걱정됩니다.'
+  body_maskpack: {
+    label: '바디워시·마스크팩 대량',
+    text: '생활용품·마스크팩 고속 충진 OEM 공장입니다. 단가 6,800원, 원가 3,100원, 일 수주 1,100개, 월 고정비 2,500만원, 초기 현금 7,500만원, 2교대, DSO 25일입니다. 원부자재 단가가 22% 오르면서 비수기 수주 감소와 라벨·이물 클레임이 겹치면 버틸 수 있을지 검증해 주세요.'
   }
 };
 
@@ -25,7 +25,6 @@ function parseKrwAmount(text, patterns) {
   for (let i = 0; i < patterns.length; i += 1) {
     const m = text.match(patterns[i]);
     if (!m) continue;
-    // 예: "1억 1,000만원"
     if (m.groups && (m.groups.eok || m.groups.man)) {
       const eok = Number(String(m.groups.eok || '0').replace(/,/g, '')) || 0;
       const man = Number(String(m.groups.man || '0').replace(/,/g, '')) || 0;
@@ -56,22 +55,22 @@ function parsePlainNumber(text, patterns) {
 
 export function detectFactoryPresetFromText(text) {
   const s = String(text || '').toLowerCase();
-  if (/화장품|oem|odm|생활용품|충전|포장/.test(s)) return 'cosmetics_oem';
-  if (/식품|음료|원물|식자재|반찬|제과/.test(s)) return 'food_plant';
-  return 'auto_cnc';
+  if (/색조|쿠션|립|다품종|컬러|호수/.test(s)) return 'color_cushion';
+  if (/마스크팩|바디워시|생활용품|대량|샴푸/.test(s)) return 'body_maskpack';
+  return 'skincare_serum';
 }
 
 export function parseFactoryBriefing(briefText, fallbackConfig = null) {
   const text = String(briefText || '').trim();
-  const presetId = text ? detectFactoryPresetFromText(text) : (fallbackConfig?.presetId || 'auto_cnc');
-  const preset = FACTORY_PRESETS[presetId] || FACTORY_PRESETS.auto_cnc;
+  const presetId = text ? detectFactoryPresetFromText(text) : (fallbackConfig?.presetId || 'skincare_serum');
+  const preset = FACTORY_PRESETS[presetId] || FACTORY_PRESETS.skincare_serum;
   const base = normalizeFactoryConfig({ ...preset, ...(fallbackConfig && !text ? fallbackConfig : {}) });
 
   const unitPrice = parseKrwAmount(text, [
     /(?:납품단가|납품가|판매가|단가)\s*[:은는]?\s*([\d,]+(?:\.\d+)?)\s*(억원|억|만원|만|원)?/i
   ]);
   const materialCost = parseKrwAmount(text, [
-    /(?:원재료비?|원물\s*원가|소재\s*원가|원가)\s*[:은는]?\s*([\d,]+(?:\.\d+)?)\s*(억원|억|만원|만|원)?/i
+    /(?:원재료·부자재|원부자재|원재료비?|원료비?|원가)\s*[:은는]?\s*([\d,]+(?:\.\d+)?)\s*(억원|억|만원|만|원)?/i
   ]);
   const monthlyFixedCost = parseKrwAmount(text, [
     /(?:월\s*고정비|고정비)\s*[:은는]?\s*(?:(?<eok>[\d,]+)\s*억\s*)?(?:(?<man>[\d,]+)\s*만\s*원?)?/i,
@@ -95,7 +94,10 @@ export function parseFactoryBriefing(briefText, fallbackConfig = null) {
   ]);
 
   let shiftHours = base.shiftHours;
-  if (/3교대|24시간/.test(text)) shiftHours = 24;
+  const curShiftMatch = text.match(/현재\s*([123])교대/);
+  if (curShiftMatch) {
+    shiftHours = Number(curShiftMatch[1]) * 8;
+  } else if (/3교대|24시간/.test(text)) shiftHours = 24;
   else if (/2교대|16시간/.test(text)) shiftHours = 16;
   else if (/1교대|8시간/.test(text)) shiftHours = 8;
 
@@ -113,33 +115,32 @@ export function parseFactoryBriefing(briefText, fallbackConfig = null) {
     ...(oeePct !== null ? { oeePct } : {})
   });
 
-  // 브리핑 키워드 기반 맞춤 파산 위기 추가
   const customCrises = [...FACTORY_CRISES];
-  if (/65일|60일|밀리|흑자도산|어음/.test(text)) {
+  if (/올리브영|인플루언서|프로모션|45%/.test(text)) {
     customCrises.push({
-      id: 'brief_dso_shock',
-      name: '[맞춤] 대기업 결제 +25일 & 원가 +25%',
-      shortName: '[맞춤] 결제·원가 복합',
-      category: '맞춤',
-      materialMult: 1.25,
-      demandMult: 1.0,
-      oeeDeltaPct: -8,
-      defectDeltaPct: 1,
-      dsoDeltaDays: 25,
-      outageDays: 0
-    });
-  }
-  if (/프로모션|40%|급증|성수기/.test(text)) {
-    customCrises.push({
-      id: 'brief_peak_surge',
-      name: '[맞춤] 성수기 수주 +40% & 원가 +12%',
-      shortName: '[맞춤] 성수기 +40%',
+      id: 'brief_kbeauty_viral',
+      name: '[맞춤] 바이럴 수주 +50% & 부자재 4일 지연',
+      shortName: '[맞춤] 바이럴+지연',
       category: '맞춤',
       materialMult: 1.12,
-      demandMult: 1.40,
-      oeeDeltaPct: -5,
+      demandMult: 1.50,
+      oeeDeltaPct: -6,
       defectDeltaPct: 1.5,
-      dsoDeltaDays: 5,
+      dsoDeltaDays: 10,
+      outageDays: 4
+    });
+  }
+  if (/60일|밀릴|어음|흑자도산|cip|세척/.test(text)) {
+    customCrises.push({
+      id: 'brief_cip_dso',
+      name: '[맞춤] CIP 세척 -20%p & 결제 +25일',
+      shortName: '[맞춤] CIP+결제지연',
+      category: '맞춤',
+      materialMult: 1.10,
+      demandMult: 1.0,
+      oeeDeltaPct: -20,
+      defectDeltaPct: 2,
+      dsoDeltaDays: 25,
       outageDays: 0
     });
   }
@@ -150,7 +151,7 @@ export function parseFactoryBriefing(briefText, fallbackConfig = null) {
     config,
     crises: customCrises,
     aiCrisesNames: [],
-    architectNote: `${FACTORY_PRESETS[presetId].shortName} 조건으로 브리핑을 구조화했습니다. 코드 엔진이 교대제·TPM·결제조건 방어안과 ${customCrises.length}종 공장 위기를 전수 검증합니다.`
+    architectNote: `화장품 OEM [${FACTORY_PRESETS[presetId].shortName}] 조건으로 브리핑을 구조화했습니다. 코드 엔진이 교대제·CIP/AOI·충진 3라인·결제조건 조합과 ${customCrises.length}종 현장 위기의 모든 경우의 수를 검증합니다.`
   };
 }
 
@@ -190,13 +191,13 @@ export async function requestFactoryGeminiDesign(apiKey, briefText, fallbackConf
   if (!key) return local;
 
   const prompt = [
-    '당신은 중소 제조공장 리스크 시뮬레이션의 "파산 설계자(공격)"입니다.',
-    '아래 공장 브리핑을 읽고 순수 JSON 객체만 반환하세요(마크다운 금지).',
+    '당신은 화장품·생활용품 OEM/ODM 제조공장 시뮬레이션의 "파산 설계자(공격)"입니다.',
+    '아래 공장 브리핑을 읽고 화장품 OEM 현장에서 실제로 발생 가능한 극한 위기 3종을 순수 JSON 객체로 반환하세요(마크다운 금지).',
     '스키마:',
     '{',
-    '  "architectNote": "1~2문장 한국어 공장 리스크 진단 요약",',
+    '  "architectNote": "1~2문장 한국어 화장품 OEM 리스크 진단 요약",',
     '  "extraCrises": [',
-    '    { "name": "한국어 위기명(18자 이내)", "category": "원가|현금|설비|납기|복합", "materialMult": 0.95~1.5, "demandMult": 0.6~1.5, "oeeDeltaPct": -25~0, "defectDeltaPct": 0~10, "dsoDeltaDays": 0~40, "outageDays": 0~10 }',
+    '    { "name": "한국어 위기명(18자 이내)", "category": "원가|현금|설비|납기|품질|복합", "materialMult": 0.95~1.5, "demandMult": 0.6~1.6, "oeeDeltaPct": -25~0, "defectDeltaPct": 0~10, "dsoDeltaDays": 0~40, "outageDays": 0~10 }',
     '  ]',
     '}',
     '',
@@ -211,7 +212,7 @@ export async function requestFactoryGeminiDesign(apiKey, briefText, fallbackConf
   const parsed = extractJsonFromGeminiResponse(data);
   const extraCrises = Array.isArray(parsed.extraCrises)
     ? parsed.extraCrises.slice(0, 3).map((c, idx) => ({
-      id: `gem_fac_${idx + 1}`,
+      id: `gem_oem_${idx + 1}`,
       name: String(c.name || `[AI 위기 ${idx + 1}]`).slice(0, 24),
       shortName: String(c.name || `[AI 위기 ${idx + 1}]`).slice(0, 14),
       category: String(c.category || 'AI'),

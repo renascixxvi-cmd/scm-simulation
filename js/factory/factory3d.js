@@ -23,9 +23,11 @@ export class Factory3DTwin {
       crisisId: 'baseline',
       crisisName: '정상 가동',
       isOutage: false,
+      isWeekend: false,
+      currentDay: 1,
       isCashAlert: false,
-      dailyOrder: 120,
-      dailyGoodCap: 133
+      dailyOrder: 480,
+      dailyGoodCap: 464
     };
 
     this.viewMode = 'all'; // 'all' | '1f' | '2f' | '3f'
@@ -168,11 +170,11 @@ export class Factory3DTwin {
     const s = this.state;
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, 256, 160);
-    ctx.fillStyle = s.isOutage ? '#dc2626' : s.isCashAlert ? '#d97706' : '#1d4ed8';
+    ctx.fillStyle = s.isOutage ? '#dc2626' : s.isWeekend ? '#475569' : s.isCashAlert ? '#d97706' : '#1d4ed8';
     ctx.fillRect(0, 0, 256, 28);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText(`SMART FACTORY LIVE · ${s.shiftHours}H`, 10, 19);
+    ctx.font = 'bold 12.5px sans-serif';
+    ctx.fillText(`COSMETICS OEM · DAY ${s.currentDay || 1} · ${s.shiftHours}H`, 10, 19);
 
     // Mini production trend chart
     ctx.strokeStyle = '#cbd5e1';
@@ -241,9 +243,9 @@ export class Factory3DTwin {
     this.scene.add(this.floorGroups.roof);
 
     const floorDefs = [
-      { group: this.floorGroups.f1, y: 0, label: '1F 가공·입고', badgeBg: '#1e40af' },
-      { group: this.floorGroups.f2, y: FLOOR_H, label: '2F 정밀 조립', badgeBg: '#047857' },
-      { group: this.floorGroups.f3, y: FLOOR_H * 2, label: '3F 검사·포장', badgeBg: '#4338ca' }
+      { group: this.floorGroups.f1, y: 0, label: '1F 원료·유화배합', badgeBg: '#1e40af' },
+      { group: this.floorGroups.f2, y: FLOOR_H, label: '2F 충진·캡핑라인', badgeBg: '#047857' },
+      { group: this.floorGroups.f3, y: FLOOR_H * 2, label: '3F AOI·포장·관제', badgeBg: '#4338ca' }
     ];
 
     floorDefs.forEach(({ group, y, label, badgeBg }) => {
@@ -455,21 +457,57 @@ export class Factory3DTwin {
       f1.add(rack);
     });
 
-    // 6 heavy CNC / Press Machining Centers (2 rows x 3 cols)
+    // 6 Stainless Vacuum Homo-Mixer Emulsifying Tanks (화장품 진공 유화·배합 탱크 6기)
     const cols = [-7.2, -1.2, 4.8];
     const rows = [-5.8, 5.2];
     rows.forEach((rz) => {
       cols.forEach((cx) => {
-        const cnc = this._createBlueMachine(3.8, 2.8, 2.7, false);
-        cnc.position.set(cx, 0, rz);
-        if (rz > 0) cnc.rotation.y = Math.PI;
-        f1.add(cnc);
+        const tankGroup = new THREE.Group();
+        // Stainless mixing vessel cylinder
+        const vessel = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 2.7, 18), this.mat.machineBody);
+        vessel.position.y = 1.65;
+        vessel.castShadow = true;
+        vessel.receiveShadow = true;
+        tankGroup.add(vessel);
 
-        // Animated reciprocating spindle head visible inside window
-        const spindle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.7, 10), this.mat.safetyYellow);
-        spindle.position.set(cx, 2.0, rz + (rz < 0 ? 0.5 : -0.5));
-        f1.add(spindle);
-        this.spindles.push({ mesh: spindle, baseY: 2.0, phase: cx + rz });
+        // Cobalt-blue top collar & motor housing
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.42, 18), this.mat.machineBlue);
+        collar.position.y = 3.05;
+        tankGroup.add(collar);
+
+        const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.8, 12), this.mat.machineBlueDark);
+        motor.position.y = 3.65;
+        tankGroup.add(motor);
+
+        // Support legs
+        for (let a = 0; a < 4; a += 1) {
+          const ang = (a * Math.PI) / 2 + Math.PI / 4;
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.6, 8), this.mat.steel);
+          leg.position.set(Math.cos(ang) * 1.0, 0.3, Math.sin(ang) * 1.0);
+          tankGroup.add(leg);
+        }
+
+        // Control panel pedestal
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.5, 0.45), this.mat.machineBody);
+        panel.position.set(1.75, 0.75, 0);
+        tankGroup.add(panel);
+        const screen = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.34, 0.06), this.mat.darkGlass);
+        screen.position.set(1.75, 1.2, 0.24);
+        tankGroup.add(screen);
+
+        // Andon stack light
+        const andon = this._createAndonTower(0.55);
+        andon.position.set(1.75, 1.5, 0);
+        tankGroup.add(andon);
+
+        tankGroup.position.set(cx, 0, rz);
+        f1.add(tankGroup);
+
+        // Animated agitator/mixer indicator on top of tank
+        const agitator = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.22), this.mat.safetyYellow);
+        agitator.position.set(cx, 4.1, rz);
+        f1.add(agitator);
+        this.spindles.push({ mesh: agitator, baseY: 4.1, phase: cx + rz, isRotor: true });
       });
     });
 
@@ -882,18 +920,24 @@ export class Factory3DTwin {
     );
     this.camera.lookAt(this.camTarget);
 
-    // Speed multiplier from OEE & outage
-    const speedFactor = this.state.isOutage ? 0 : Math.max(0.25, (this.state.oeePct / 80) * (this.state.shiftHours >= 16 ? 1.15 : 0.9));
+    // Speed multiplier from OEE, outage, and weekend standby
+    const speedFactor = (this.state.isOutage || this.state.isWeekend)
+      ? 0
+      : Math.max(0.25, (this.state.oeePct / 80) * (this.state.shiftHours >= 16 ? 1.15 : 0.9));
 
     // Andon stack light colors
     const isDanger = this.state.isOutage || this.state.oeePct < 60;
-    const isWarn = !isDanger && (this.state.capacityUtilPct > 95 || this.state.isCashAlert || this.state.defectPct >= 5);
+    const isWarn = !isDanger && !this.state.isWeekend && (this.state.capacityUtilPct > 95 || this.state.isCashAlert || this.state.defectPct >= 5);
     const pulse = 0.55 + 0.45 * Math.sin(this.clockTime * 6);
     this.andonLights.forEach((mat) => {
       if (isDanger) {
         mat.color.setHex(0xef4444);
         mat.emissive.setHex(0xef4444);
         mat.emissiveIntensity = pulse;
+      } else if (this.state.isWeekend) {
+        mat.color.setHex(0x64748b);
+        mat.emissive.setHex(0x334155);
+        mat.emissiveIntensity = 0.25;
       } else if (isWarn) {
         mat.color.setHex(0xf59e0b);
         mat.emissive.setHex(0xf59e0b);
@@ -906,9 +950,13 @@ export class Factory3DTwin {
     });
 
     if (speedFactor > 0) {
-      // 1F CNC spindles
+      // 1F Vacuum Homo-Mixer agitator rotors
       this.spindles.forEach((s) => {
-        s.mesh.position.y = s.baseY + Math.sin(this.clockTime * 4.5 * speedFactor + s.phase) * 0.28;
+        if (s.isRotor) {
+          s.mesh.rotation.y = this.clockTime * 4.2 * speedFactor + s.phase;
+        } else {
+          s.mesh.position.y = s.baseY + Math.sin(this.clockTime * 4.5 * speedFactor + s.phase) * 0.28;
+        }
       });
 
       // 1F AGV cart shuttling along aisle
