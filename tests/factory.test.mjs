@@ -8,6 +8,7 @@ import {
   simulateFactory,
   compareShifts,
   runFactoryStressTest,
+  computeExecutiveFinancialValuation,
   formatKrwMan
 } from '../js/factory/factoryEngine.js';
 
@@ -139,4 +140,16 @@ test('AQ. Vertex AI Express API keys automatically route to aiplatform.googleapi
   };
   await requestFactoryGeminiDesign('AQ.mock_express_key', FACTORY_BRIEF_EXAMPLES.skincare_serum.text, FACTORY_PRESETS.skincare_serum, mockFetch);
   assert.ok(calledUrl.startsWith('https://aiplatform.googleapis.com/v1/publishers/google/models/'));
+});
+
+test('computeExecutiveFinancialValuation translates all operational losses and levers into KRW', () => {
+  const val = computeExecutiveFinancialValuation(FACTORY_PRESETS.skincare_serum, FACTORY_CRISES[0], 90);
+  assert.equal(val.leakages.length, 5);
+  assert.equal(val.leverValues.length, 5);
+  assert.equal(val.decisionCards.length, 5);
+  assert.ok(val.totalMonthlyLeakage >= 0);
+  assert.equal(val.totalAnnualLeakage, val.totalMonthlyLeakage * 12);
+  assert.ok(val.workingCapitalTiedUp > 0);
+  const priceCard = val.decisionCards.find((d) => d.id === 'dec_price_up');
+  assert.ok(priceCard && priceCard.monthlyProfitDelta > 0);
 });

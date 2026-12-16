@@ -7,6 +7,7 @@ import {
   simulateFactory,
   compareShifts,
   runFactoryStressTest,
+  computeExecutiveFinancialValuation,
   formatKrwMan,
   formatKrwWon
 } from './factoryEngine.js';
@@ -390,7 +391,8 @@ function updatePlaybackFrame(day) {
     $('twin-hud-dot').className = `twin-hud-dot ${isOutageToday || pt.cash <= 0 || effOee < 60 ? 'danger' : (effUtil > 95 || lastSimResult.dockUtilPct > 100 || isCashAlertToday ? 'warn' : '')}`;
   }
   if ($('twin-hud-cap')) {
-    $('twin-hud-cap').textContent = `생산 ${lastSimResult.dailyGoodCap} EA · 하역 ${lastSimResult.dailyDockCap} EA / 수주 ${effOrder} EA`;
+    const monProfit = lastSimResult.monthlyOperatingProfit;
+    $('twin-hud-cap').textContent = `월 영업이익 ${monProfit >= 0 ? '+' : ''}${formatKrwMan(monProfit)} · 생산 ${lastSimResult.dailyGoodCap} EA / 수주 ${effOrder} EA`;
   }
 
   renderCashflowSvg(lastSimResult.series, currentDay);
@@ -478,6 +480,94 @@ function renderLivePnlAndShifts() {
   });
 
   updatePlaybackFrame(currentDay);
+  renderExecutiveBoard(previewCrisis);
+}
+
+function renderExecutiveBoard(previewCrisis) {
+  const val = computeExecutiveFinancialValuation(currentConfig, previewCrisis, 90);
+
+  if ($('exec-leak-badge')) {
+    $('exec-leak-badge').textContent = `월간 운영 누수 ${formatKrwMan(val.totalMonthlyLeakage)} (연 ${formatKrwMan(val.totalAnnualLeakage)})`;
+    $('exec-leak-badge').className = `pill ${val.totalMonthlyLeakage > 15000000 ? 'pill-danger' : val.totalMonthlyLeakage > 5000000 ? 'pill-warn' : 'pill-ok'}`;
+  }
+
+  if ($('exec-summary-strip')) {
+    $('exec-summary-strip').innerHTML = `
+      <div class="exec-hero">
+        <div class="exec-hero-label">현재 조건 연간 예상 영업이익</div>
+        <div class="exec-hero-val tabular" style="color:${val.baseAnnualProfit >= 0 ? '#047857' : '#b91c1c'};">${val.baseAnnualProfit >= 0 ? '+' : ''}${escapeHtml(formatKrwMan(val.baseAnnualProfit))}</div>
+        <div class="exec-hero-sub">월 매출 ${formatKrwMan(val.baseMonthlyRevenue)} · 월 영업이익 ${formatKrwMan(val.baseMonthlyProfit)}</div>
+      </div>
+      <div class="exec-hero leak">
+        <div class="exec-hero-label">매달 새는 운영 손실 합계 (5대 누수)</div>
+        <div class="exec-hero-val tabular">-${escapeHtml(formatKrwMan(val.totalMonthlyLeakage))} / 월</div>
+        <div class="exec-hero-sub">연간 환산 손실 <strong>-${escapeHtml(formatKrwMan(val.totalAnnualLeakage))}</strong> (개선 잠재력)</div>
+      </div>
+      <div class="exec-hero wc">
+        <div class="exec-hero-label">외상 매출(DSO-DPO)에 묶인 현금</div>
+        <div class="exec-hero-val tabular">${escapeHtml(formatKrwMan(val.workingCapitalTiedUp))}</div>
+        <div class="exec-hero-sub">연 6% 자금조달 기준 월 금융비용 약 ${formatKrwMan(val.leakages[4].monthlyWon)}</div>
+      </div>
+    `;
+  }
+
+  if ($('tbl-exec-leakages')) {
+    $('tbl-exec-leakages').innerHTML = val.leakages.map((l) => `
+      <tr>
+        <td><strong>${escapeHtml(l.label)}</strong></td>
+        <td class="tabular" style="color:var(--text-sub);">${escapeHtml(l.metric)}</td>
+        <td class="tabular" style="font-weight:800; color:${l.monthlyWon > 0 ? '#b91c1c' : '#047857'};">${l.monthlyWon > 0 ? '-' : ''}${escapeHtml(formatKrwMan(l.monthlyWon))}</td>
+        <td class="tabular" style="font-weight:800; color:${l.annualWon > 0 ? '#b91c1c' : '#047857'};">${l.annualWon > 0 ? '-' : ''}${escapeHtml(formatKrwMan(l.annualWon))}</td>
+        <td style="font-size:12px; color:#1d4ed8; font-weight:700;">${escapeHtml(l.actionHint)}</td>
+      </tr>
+    `).join('');
+  }
+
+  if ($('exec-lever-grid')) {
+    $('exec-lever-grid').innerHTML = val.leverValues.map((lv) => {
+      const sign = lv.monthlyWon >= 0 ? '+' : '';
+      const unitTxt = lv.type === 'cash' ? '현금 확보' : '/ 월';
+      return `
+        <div class="lever-pill-card">
+          <div class="lever-pill-title">${escapeHtml(lv.label)}</div>
+          <div class="lever-pill-money tabular" style="color:${lv.monthlyWon >= 0 ? '#047857' : '#b91c1c'};">${sign}${escapeHtml(formatKrwMan(lv.monthlyWon))} <span style="font-size:10.5px; font-weight:700;">${unitTxt}</span></div>
+          <div class="lever-pill-note">${escapeHtml(lv.note)}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  if ($('tbl-exec-decisions')) {
+    $('tbl-exec-decisions').innerHTML = val.decisionCards.map((d, idx) => {
+      const pillCls = d.tone === 'ok' ? 'pill-ok' : d.tone === 'warn' ? 'pill-warn' : 'pill-danger';
+      return `
+        <tr>
+          <td>
+            <strong>${escapeHtml(d.title)}</strong>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${escapeHtml(d.desc)}</div>
+          </td>
+          <td class="tabular">${d.monthlyInvest > 0 ? formatKrwMan(d.monthlyInvest) : '0원'}</td>
+          <td class="tabular" style="font-weight:800; color:${d.monthlyProfitDelta >= 0 ? '#047857' : '#b91c1c'};">${d.monthlyProfitDelta >= 0 ? '+' : ''}${escapeHtml(formatKrwMan(d.monthlyProfitDelta))}</td>
+          <td class="tabular" style="font-weight:800; color:${d.annualProfitDelta >= 0 ? '#047857' : '#b91c1c'};">${d.annualProfitDelta >= 0 ? '+' : ''}${escapeHtml(formatKrwMan(d.annualProfitDelta))}</td>
+          <td class="tabular" style="font-weight:700; color:${d.cashDelta >= 0 ? '#047857' : '#b91c1c'};">${d.cashDelta >= 0 ? '+' : ''}${escapeHtml(formatKrwMan(d.cashDelta))}</td>
+          <td><span class="pill ${pillCls}">${escapeHtml(d.verdict)}</span></td>
+          <td><button type="button" class="btn btn-sm btn-primary btn-apply-exec" data-idx="${idx}">적용</button></td>
+        </tr>
+      `;
+    }).join('');
+
+    $('tbl-exec-decisions').querySelectorAll('.btn-apply-exec').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const card = val.decisionCards[Number(btn.dataset.idx)];
+        if (!card) return;
+        currentConfig = normalizeFactoryConfig({ ...currentConfig, ...card.patch });
+        syncInputsFromConfig();
+        refreshEverything();
+        btn.textContent = '✓ 적용됨';
+        setTimeout(() => { btn.textContent = '적용'; }, 1400);
+      });
+    });
+  }
 }
 
 function applyExactCaseTo3D(defensePatch, crisisId, key) {

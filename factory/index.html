@@ -273,6 +273,56 @@
         </div>
       </section>
 
+      <!-- SECTION 1.5: EXECUTIVE KRW MONETARY DECISION BOARD -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">💰 경영자 운영 의사결정 금액 환산 보드 (모든 지표 → 원화 손익·ROI)</h2>
+            <p class="card-sub">OEE·불량률·납기·하역·DSO 등 모든 공장 운영 지표를 <strong>월간·연간 금액(원/만원/억원)</strong>으로 치환해 투자·운영 의사결정을 즉시 지원합니다.</p>
+          </div>
+          <span id="exec-leak-badge" class="pill pill-danger">월 누수 금액 계산 중</span>
+        </div>
+
+        <div id="exec-summary-strip" class="exec-summary-strip"></div>
+
+        <strong style="display:block; font-size:13px; margin-bottom:6px;">① 현재 공장에서 매달 새고 있는 5대 운영 손실 (금액 환산)</strong>
+        <div style="overflow-x:auto; margin-bottom:14px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>운영 손실 항목</th>
+                <th>현재 현장 지표</th>
+                <th>월간 손실액</th>
+                <th>연간 환산 손실액</th>
+                <th>권장 개선 액션</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-exec-leakages"></tbody>
+          </table>
+        </div>
+
+        <strong style="display:block; font-size:13px; margin-bottom:4px;">② 핵심 운영 레버 1단위 개선 시 금액 가치 (민감도 환산)</strong>
+        <div id="exec-lever-grid" class="lever-grid"></div>
+
+        <strong style="display:block; font-size:13px; margin-bottom:6px;">③ 경영자 5대 운영·투자 의사결정 ROI 비교표 (클릭 시 공장·3D에 즉시 적용)</strong>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>경영 의사결정 안</th>
+                <th>월 투입비용</th>
+                <th>월 영업이익 변화</th>
+                <th>연간 순이익 효과</th>
+                <th>90일 최저현금 변화</th>
+                <th>경영 판정</th>
+                <th>실행</th>
+              </tr>
+            </thead>
+            <tbody id="tbl-exec-decisions"></tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- SECTION 2: INTERACTIVE ALL-CASES MATRIX EXPLORER -->
       <section class="card">
         <div class="card-head">

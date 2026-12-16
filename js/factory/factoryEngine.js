@@ -850,6 +850,242 @@ export function buildAdversarialLoop(rawConfig, stressResult) {
   ];
 }
 
+/**
+ * 경영자 의사결정용 전체 금액 환산(KRW) 엔진:
+ * 1) 월간·연간 5대 운영 손실(누수) 금액표
+ * 2) 핵심 운영 레버 1칸 변경 시 월간 금액 민감도
+ * 3) 5대 운영·투자 의사결정별 ROI / 순이익 증감 / 유동성 효과 비교표
+ */
+export function computeExecutiveFinancialValuation(rawConfig, crisis = null, horizonDays = 90) {
+  const cfg = normalizeFactoryConfig(rawConfig);
+  const c = crisis || FACTORY_CRISES[0];
+  const months = horizonDays / 30;
+  const baseSim = simulateFactory(cfg, c, horizonDays);
+
+  // 1. 5대 운영 누수(돈이 새는 곳) 월간·연간 금액 환산
+  // 1) 설비 OEE 비가동·세척(CIP) 손실: OEE 95% 기준 대비 놓친 영업이익 + 유휴 고정비 손실
+  const idealOeeSim = simulateFactory({ ...cfg, oeePct: 95 }, c, horizonDays);
+  const oeeOpportunityMonthly = Math.max(0, idealOeeSim.monthlyOperatingProfit - baseSim.monthlyOperatingProfit);
+  const idleRatio = Math.max(0, (85 - baseSim.effOeePct) / 100);
+  const idleFixedBurnMonthly = Math.round((cfg.monthlyFixedCost + getDailyLaborCost(cfg) * WORKING_DAYS_PER_MONTH) * idleRatio * 0.45);
+  const oeeLossMonthly = Math.max(oeeOpportunityMonthly, idleFixedBurnMonthly);
+
+  // 2) 불량·폐기 원가 손실: 불량품에 투입된 원부자재 폐기액 + 불량 0% 대비 이익 차이
+  const effMaterial = cfg.materialCost * (c.materialMult ?? 1.0);
+  const scrapDirectMonthly = Math.round((baseSim.totalScrap * effMaterial) / months);
+  const zeroDefectSim = simulateFactory({ ...cfg, defectPct: 0 }, c, horizonDays);
+  const scrapLossMonthly = Math.max(scrapDirectMonthly, Math.max(0, zeroDefectSim.monthlyOperatingProfit - baseSim.monthlyOperatingProfit));
+
+  // 3) 납기 지연 패널티·긴급 외주비 손실
+  const latePenaltyMonthly = Math.round(baseSim.totalLatePenalty / months);
+
+  // 4) 하역 도크 체선료·긴급 용차비 손실
+  const demurrageMonthly = Math.round(baseSim.totalDockDemurrage / months);
+
+  // 5) 운전자본(DSO - DPO) 묶인 현금 & 연 6% 조달 금융비용 환산
+  const netCccDays = Math.max(0, baseSim.effDso - baseSim.effDpo);
+  const dailyRev = baseSim.monthlyRevenue / 30;
+  const workingCapitalTiedUp = Math.round(dailyRev * netCccDays);
+  const workingCapitalInterestMonthly = Math.round((workingCapitalTiedUp * 0.06) / 12);
+
+  const leakages = [
+    {
+      id: 'oee_loss',
+      label: '설비 비가동·CIP 세척 손실',
+      metric: `유효 OEE ${baseSim.effOeePct}% (목표 85% 대비)`,
+      monthlyWon: oeeLossMonthly,
+      annualWon: oeeLossMonthly * 12,
+      actionHint: 'CIP 고속세척·예방보전 도입'
+    },
+    {
+      id: 'scrap_loss',
+      label: '공정 불량·용기/원료 폐기 손실',
+      metric: `불량률 ${baseSim.effDefectPct}% (90일 ${baseSim.totalScrap.toLocaleString('ko-KR')}EA 폐기)`,
+      monthlyWon: scrapLossMonthly,
+      annualWon: scrapLossMonthly * 12,
+      actionHint: '비전·이물 AOI 광학검사 자동화'
+    },
+    {
+      id: 'late_penalty',
+      label: '납기 지연 패널티·긴급 외주비',
+      metric: `수주 충족률 ${baseSim.fillRatePct}%`,
+      monthlyWon: latePenaltyMonthly,
+      annualWon: latePenaltyMonthly * 12,
+      actionHint: '충진 3라인 증설 또는 교대제 확대'
+    },
+    {
+      id: 'dock_demurrage',
+      label: '하역 도크 체선·긴급 용차비',
+      metric: `하역 부하율 ${baseSim.dockUtilPct}% (${cfg.dockBays}베이)`,
+      monthlyWon: demurrageMonthly,
+      annualWon: demurrageMonthly * 12,
+      actionHint: '입출고 하역 도크 베이 증설'
+    },
+    {
+      id: 'wc_finance',
+      label: '운전자본 묶임 금융비용 (연 6%)',
+      metric: `묶인 현금 ${formatKrwMan(workingCapitalTiedUp)} (CCC ${netCccDays}일)`,
+      monthlyWon: workingCapitalInterestMonthly,
+      annualWon: workingCapitalInterestMonthly * 12,
+      actionHint: '브랜드사 선금·DSO 결제일 단축'
+    }
+  ];
+
+  const totalMonthlyLeakage = leakages.reduce((acc, x) => acc + x.monthlyWon, 0);
+  const totalAnnualLeakage = totalMonthlyLeakage * 12;
+
+  // 2. 핵심 운영 레버 1단위 변경 시 월간 금액 민감도 (실제 시뮬레이션 델타)
+  const simOeePlus1 = simulateFactory({ ...cfg, oeePct: Math.min(98, cfg.oeePct + 1) }, c, horizonDays);
+  const simDefMinus1 = simulateFactory({ ...cfg, defectPct: Math.max(0, Number((cfg.defectPct - 1).toFixed(1))) }, c, horizonDays);
+  const simMatMinus500 = simulateFactory({ ...cfg, materialCost: Math.max(0, cfg.materialCost - 500) }, c, horizonDays);
+  const simPricePlus500 = simulateFactory({ ...cfg, unitPrice: cfg.unitPrice + 500 }, c, horizonDays);
+  const simDsoMinus5 = simulateFactory({ ...cfg, dsoDays: Math.max(0, cfg.dsoDays - 5) }, c, horizonDays);
+
+  const leverValues = [
+    {
+      label: '설비 OEE +1%p 개선',
+      monthlyWon: simOeePlus1.monthlyOperatingProfit - baseSim.monthlyOperatingProfit,
+      type: 'profit',
+      note: '병목 시 매출 증가 · 여유 시 인건비/고정비 효율화'
+    },
+    {
+      label: '불량률 -1%p 감축',
+      monthlyWon: simDefMinus1.monthlyOperatingProfit - baseSim.monthlyOperatingProfit,
+      type: 'profit',
+      note: '원부자재 폐기 절감 + 양품 출하 증가'
+    },
+    {
+      label: '원료·용기 원가 -500원 절감',
+      monthlyWon: simMatMinus500.monthlyOperatingProfit - baseSim.monthlyOperatingProfit,
+      type: 'profit',
+      note: '공급사 복수화·대량 발주 단가 협상 효과'
+    },
+    {
+      label: '납품단가 +500원 인상',
+      monthlyWon: simPricePlus500.monthlyOperatingProfit - baseSim.monthlyOperatingProfit,
+      type: 'profit',
+      note: '원가연동 계약·프리미엄 제형 단가 반영'
+    },
+    {
+      label: '결제일 DSO -5일 단축',
+      monthlyWon: simDsoMinus5.minCash - baseSim.minCash,
+      type: 'cash',
+      note: '즉시 추가 확보되는 운전자본(최저 현금 개선)'
+    }
+  ];
+
+  // 3. 5대 경영자 운영 의사결정 ROI · 순이익 비교표
+  const bestAltShift = cfg.shiftHours === 8 ? 16 : cfg.shiftHours === 16 ? 8 : 16;
+  const shiftLabel = bestAltShift === 16 ? '2교대(16h) 확대' : '1교대(8h) 축소';
+  const shiftDeltaCost = (getDailyLaborCost({ ...cfg, shiftHours: bestAltShift }) - getDailyLaborCost(cfg)) * WORKING_DAYS_PER_MONTH;
+
+  const candidates = [
+    {
+      id: 'dec_cip_aoi',
+      title: 'CIP 고속세척 + 비전 AOI 자동화',
+      desc: 'OEE +8%p, 불량률 -1.2%p (월 투자·유지비 220만원)',
+      monthlyInvest: 2200000,
+      patch: {
+        oeePct: Math.min(95, cfg.oeePct + 8),
+        defectPct: Math.max(0.4, Number((cfg.defectPct - 1.2).toFixed(1))),
+        aoiUpgrade: true,
+        tpmActive: true,
+        extraMonthlyOpex: cfg.extraMonthlyOpex + 2200000
+      }
+    },
+    {
+      id: 'dec_line3_dock',
+      title: '충진 3라인 + 하역 도크 1베이 증설',
+      desc: '시간당 충진능력 +25%, 도크 +1베이 (월 리스·유지비 350만원)',
+      monthlyInvest: 3500000,
+      patch: {
+        hourlyRate: Math.round(cfg.hourlyRate * 1.25),
+        oeePct: Math.min(95, cfg.oeePct + 4),
+        defectPct: Math.max(0.4, Number((cfg.defectPct - 0.8).toFixed(1))),
+        assemblyLines: 3,
+        aoiUpgrade: true,
+        dockBays: Math.min(6, cfg.dockBays + 1),
+        extraMonthlyOpex: cfg.extraMonthlyOpex + 3500000
+      }
+    },
+    {
+      id: 'dec_shift',
+      title: `공장 교대제 ${shiftLabel}`,
+      desc: `일 가동시간 ${cfg.shiftHours}h → ${bestAltShift}h (월 인건비 ${shiftDeltaCost >= 0 ? '+' : ''}${formatKrwMan(shiftDeltaCost)})`,
+      monthlyInvest: Math.max(0, shiftDeltaCost),
+      patch: { shiftHours: bestAltShift }
+    },
+    {
+      id: 'dec_dso_cut',
+      title: '브랜드사 선금·DSO 15일 단축',
+      desc: `결제일 ${cfg.dsoDays}일 → ${Math.max(7, cfg.dsoDays - 15)}일 (조기결제 할인 1.5% 반영)`,
+      monthlyInvest: Math.round(baseSim.monthlyRevenue * 0.015),
+      patch: {
+        dsoDays: Math.max(7, cfg.dsoDays - 15),
+        unitPrice: Math.round(cfg.unitPrice * 0.985)
+      }
+    },
+    {
+      id: 'dec_price_up',
+      title: '원부자재 연동 납품단가 +5% 협상',
+      desc: `납품단가 ${formatKrwWon(cfg.unitPrice)} → ${formatKrwWon(Math.round(cfg.unitPrice * 1.05))}`,
+      monthlyInvest: 0,
+      patch: { unitPrice: Math.round(cfg.unitPrice * 1.05) }
+    }
+  ];
+
+  const decisionCards = candidates.map((cand) => {
+    const altSim = simulateFactory({ ...cfg, ...cand.patch }, c, horizonDays);
+    const monthlyProfitDelta = altSim.monthlyOperatingProfit - baseSim.monthlyOperatingProfit;
+    const annualProfitDelta = monthlyProfitDelta * 12;
+    const cashDelta = altSim.minCash - baseSim.minCash;
+    const rescuesBankruptcy = !baseSim.survived && altSim.survived;
+    const roiPct = cand.monthlyInvest > 0
+      ? Math.round((monthlyProfitDelta / cand.monthlyInvest) * 100)
+      : (monthlyProfitDelta > 0 ? 999 : 0);
+
+    let verdict = '보류·비추천';
+    let tone = 'danger';
+    if (rescuesBankruptcy) {
+      verdict = '생존 필수 (파산 방어)';
+      tone = 'ok';
+    } else if (monthlyProfitDelta >= 3000000) {
+      verdict = '적극 추천';
+      tone = 'ok';
+    } else if (monthlyProfitDelta > 0 || cashDelta >= 15000000) {
+      verdict = cashDelta >= 15000000 && monthlyProfitDelta <= 0 ? '유동성 방어용' : '조건부 추천';
+      tone = 'warn';
+    }
+
+    return {
+      id: cand.id,
+      title: cand.title,
+      desc: cand.desc,
+      monthlyInvest: cand.monthlyInvest,
+      monthlyProfitDelta,
+      annualProfitDelta,
+      cashDelta,
+      roiPct,
+      rescuesBankruptcy,
+      verdict,
+      tone,
+      patch: cand.patch
+    };
+  });
+
+  return {
+    baseMonthlyRevenue: baseSim.monthlyRevenue,
+    baseMonthlyProfit: baseSim.monthlyOperatingProfit,
+    baseAnnualProfit: baseSim.monthlyOperatingProfit * 12,
+    workingCapitalTiedUp,
+    totalMonthlyLeakage,
+    totalAnnualLeakage,
+    leakages,
+    leverValues,
+    decisionCards
+  };
+}
+
 export function formatKrwMan(won) {
   const n = Math.round(Number(won) || 0);
   const sign = n < 0 ? '-' : '';
