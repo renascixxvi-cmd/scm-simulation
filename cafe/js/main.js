@@ -2,14 +2,14 @@
  * Application Bootstrapper — Unmanned Cafe 3-Store 3D Digital Twin & AI Autonomous Store OS
  */
 
-import { StateStore } from './core/stateStore.js';
-import { MockLiveBroker } from './core/dataAdapter.js';
-import { ViewportManager } from './scene3d/viewportManager.js';
-import { TopBarUI } from './ui/topBar.js';
-import { InspectorPanelUI } from './ui/inspectorPanel.js';
-import { TimelineDvrUI } from './ui/timelineDvr.js';
-import { DashboardViewUI } from './ui/dashboardView.js';
-import { SimulationViewUI } from './ui/simulationView.js';
+import { StateStore } from './core/stateStore.js?v=20261216-3';
+import { MockLiveBroker } from './core/dataAdapter.js?v=20261216-3';
+import { ViewportManager } from './scene3d/viewportManager.js?v=20261216-3';
+import { TopBarUI } from './ui/topBar.js?v=20261216-3';
+import { InspectorPanelUI } from './ui/inspectorPanel.js?v=20261216-3';
+import { TimelineDvrUI } from './ui/timelineDvr.js?v=20261216-3';
+import { DashboardViewUI } from './ui/dashboardView.js?v=20261216-3';
+import { SimulationViewUI } from './ui/simulationView.js?v=20261216-3';
 
 function initApp() {
   const stateStore = new StateStore();
