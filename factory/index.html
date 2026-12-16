@@ -175,15 +175,59 @@
           <span id="lbl-day-readout" class="playback-readout tabular">Day 1 (평일) · 보유현금 8,000만원 · 누적손익 0원</span>
         </div>
 
-        <!-- COSMETICS OEM REAL CRISIS SIMULATOR BAR -->
+        <!-- CUSTOM WHAT-IF SCENARIO SLIDERS -->
         <div class="crisis-preview-bar">
-          <span style="font-size:12px; font-weight:800; color:var(--text-sub);">⚡ 현장 상황 즉시 시뮬레이션:</span>
-          <button type="button" class="btn btn-sm active-crisis" data-preview-crisis="baseline">정상 가동</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="promo_surge">올리브영·프로모션 +45%</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="cip_loss">CIP 세척 폭증 (-18%p)</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="bottle_delay">용기·펌프 5일 중단</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="qc_claim">미생물·라벨 불량 +6%p</button>
-          <button type="button" class="btn btn-sm" data-preview-crisis="dso_delay">브랜드 결제 +25일 지연</button>
+          <div class="whatif-head">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:12.5px; color:var(--text);">🎛️ 현장 변수 직접 조절 (What-If 자유 예측)</strong>
+              <span id="whatif-summary-pill" class="pill pill-ok">정상 기준 (변동 없음)</span>
+            </div>
+            <button id="btn-reset-whatif" type="button" class="btn btn-sm">↺ 정상 기준 초기화</button>
+          </div>
+          <div class="whatif-grid">
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-demand">수주 변동률</label>
+                <span id="val-wi-demand" class="whatif-val tabular">0%</span>
+              </div>
+              <input id="wi-demand" type="range" min="-50" max="100" step="5" value="0" />
+            </div>
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-material">원료·용기 단가 변동</label>
+                <span id="val-wi-material" class="whatif-val tabular">0%</span>
+              </div>
+              <input id="wi-material" type="range" min="-20" max="60" step="2" value="0" />
+            </div>
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-oee">설비 OEE 변동 (세척/고장)</label>
+                <span id="val-wi-oee" class="whatif-val tabular">0%p</span>
+              </div>
+              <input id="wi-oee" type="range" min="-35" max="15" step="1" value="0" />
+            </div>
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-defect">불량률 추가 변동</label>
+                <span id="val-wi-defect" class="whatif-val tabular">+0%p</span>
+              </div>
+              <input id="wi-defect" type="range" min="0" max="15" step="0.5" value="0" />
+            </div>
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-dso">브랜드 결제 DSO 지연</label>
+                <span id="val-wi-dso" class="whatif-val tabular">0일</span>
+              </div>
+              <input id="wi-dso" type="range" min="-15" max="60" step="5" value="0" />
+            </div>
+            <div class="whatif-item">
+              <div class="whatif-label-row">
+                <label for="wi-outage">라인 중단 일수 (용기·고장)</label>
+                <span id="val-wi-outage" class="whatif-val tabular">0일</span>
+              </div>
+              <input id="wi-outage" type="range" min="0" max="15" step="1" value="0" />
+            </div>
+          </div>
         </div>
       </section>
 

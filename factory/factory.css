@@ -677,15 +677,57 @@ html, body {
 }
 .crisis-preview-bar {
   margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.whatif-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
   flex-wrap: wrap;
 }
-.crisis-preview-bar .btn.active-crisis {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
+.whatif-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+@media (max-width: 820px) {
+  .whatif-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.whatif-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 7px 10px;
+}
+.whatif-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+.whatif-val {
+  font-weight: 900;
+  color: var(--primary);
+}
+.whatif-val.neg { color: #dc2626; }
+.whatif-val.pos { color: #059669; }
+.whatif-item input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
 }
 
 /* Adversarial 3-Round Battle Loop */
