@@ -227,11 +227,18 @@ function mergeValidFinanceFields(baseFin, incoming) {
   return merged;
 }
 
+function buildGeminiUrl(key, model) {
+  if (String(key).startsWith('AQ.')) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+}
+
 async function callGeminiGenerateContent(key, body, fetchImpl = fetch) {
   let lastErr = null;
   for (let i = 0; i < GEMINI_MODEL_CANDIDATES.length; i += 1) {
     const model = GEMINI_MODEL_CANDIDATES[i];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    const url = buildGeminiUrl(key, model);
     const resp = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -265,7 +272,7 @@ export async function testGeminiApiKey(apiKey, fetchImpl = fetch) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('API 키를 입력해 주세요.');
   const { model } = await callGeminiGenerateContent(key, {
-    contents: [{ parts: [{ text: 'Reply with {"ok":true}' }] }],
+    contents: [{ role: 'user', parts: [{ text: 'Reply with {"ok":true}' }] }],
     generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32, temperature: 0 }
   }, fetchImpl);
   return { ok: true, model };
@@ -292,7 +299,7 @@ export async function requestGeminiDesign(apiKey, briefText, fallbackFinConfig, 
   ].join('\n');
 
   const { model, data } = await callGeminiGenerateContent(key, {
-    contents: [{ parts: [{ text: prompt }] }],
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.35 }
   }, fetchImpl);
 

@@ -124,3 +124,19 @@ test('dock bay overflow charges demurrage and expanding dockBays removes it', ()
   assert.equal(wideDock.totalDockDemurrage, 0, '3개 도크 증설 시 체선료 0원');
   assert.ok(wideDock.dailyDockCap > tightDock.dailyDockCap);
 });
+
+test('AQ. Vertex AI Express API keys automatically route to aiplatform.googleapis.com endpoint', async () => {
+  let calledUrl = '';
+  const mockFetch = async (url) => {
+    calledUrl = url;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"architectNote":"ok","extraCrises":[]}' }] } }]
+      })
+    };
+  };
+  await requestFactoryGeminiDesign('AQ.mock_express_key', FACTORY_BRIEF_EXAMPLES.skincare_serum.text, FACTORY_PRESETS.skincare_serum, mockFetch);
+  assert.ok(calledUrl.startsWith('https://aiplatform.googleapis.com/v1/publishers/google/models/'));
+});

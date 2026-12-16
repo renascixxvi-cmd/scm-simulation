@@ -157,11 +157,18 @@ export function parseFactoryBriefing(briefText, fallbackConfig = null) {
 
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite'];
 
+function buildFactoryGeminiUrl(key, model) {
+  if (String(key).startsWith('AQ.')) {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+}
+
 async function callGeminiFactory(key, body, fetchImpl = fetch) {
   let lastErr = null;
   for (let i = 0; i < GEMINI_MODELS.length; i += 1) {
     const model = GEMINI_MODELS[i];
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    const url = buildFactoryGeminiUrl(key, model);
     const resp = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -205,7 +212,7 @@ export async function requestFactoryGeminiDesign(apiKey, briefText, fallbackConf
   ].join('\n');
 
   const { model, data } = await callGeminiFactory(key, {
-    contents: [{ parts: [{ text: prompt }] }],
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.35 }
   }, fetchImpl);
 
