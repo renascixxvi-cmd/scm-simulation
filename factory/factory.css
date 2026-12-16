@@ -902,4 +902,81 @@ html, body {
   background: #fff;
 }
 
+/* Executive KRW Valuation Board */
+.exec-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 780px) {
+  .exec-summary-strip { grid-template-columns: 1fr; }
+}
+.exec-hero {
+  border-radius: 12px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+}
+.exec-hero.leak {
+  background: linear-gradient(135deg, #fff7ed 0%, #fef2f2 100%);
+  border-color: #fecaca;
+}
+.exec-hero.wc {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fde68a;
+}
+.exec-hero-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+.exec-hero-val {
+  font-size: 22px;
+  font-weight: 900;
+  margin-top: 4px;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+.exec-hero.leak .exec-hero-val { color: #b91c1c; }
+.exec-hero.wc .exec-hero-val { color: #b45309; }
+.exec-hero-sub {
+  font-size: 11.5px;
+  color: var(--text-sub);
+  margin-top: 3px;
+}
+
+.lever-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 16px;
+}
+@media (max-width: 1100px) {
+  .lever-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.lever-pill-card {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.lever-pill-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--text-sub);
+}
+.lever-pill-money {
+  font-size: 15px;
+  font-weight: 900;
+  margin-top: 4px;
+  color: #047857;
+}
+.lever-pill-note {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
 .hidden { display: none !important; }
